@@ -17,3 +17,13 @@
 - [x] 以 try/catch 處理非 2xx 與網路錯誤，錯誤只寫入 console。
 - [x] 確保 loading 防止重複提交，並在 1.5 秒後無論結果如何跳轉。
 - [x] 執行型別檢查、建置與儲存更新 checkpoint。
+
+## 追蹤邏輯修正
+
+- [x] 修正 `verification_clicked` 的 true/false 語意。
+- [x] 讓 `nudge_displayed` 只在 experimental 組且提示框實際渲染時為 true。
+- [x] 新增 `is_copy_pasted` 並在 textarea 貼上時標記。
+- [x] 新增 AI 完整回覆時間戳與 `decision_time_seconds`。
+- [x] 新增 Screen 2 期間的 `visibilitychange` 與 `tab_switched`。
+- [x] 將新欄位與修正後欄位放入 Webhook payload。
+- [x] 執行型別檢查、建置並儲存 checkpoint。

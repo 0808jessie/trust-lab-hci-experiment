@@ -56,6 +56,9 @@ export default function Home() {
   const [typed, setTyped] = useState("");
   const [showNudge, setShowNudge] = useState(false);
   const [nudgeDisplayed, setNudgeDisplayed] = useState(false);
+  const [isCopyPasted, setIsCopyPasted] = useState(false);
+  const [decisionTimeSeconds, setDecisionTimeSeconds] = useState(0);
+  const [tabSwitched, setTabSwitched] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [submitRemainingSeconds, setSubmitRemainingSeconds] = useState(180);
   const [modalOpen, setModalOpen] = useState(false);
@@ -64,11 +67,21 @@ export default function Home() {
   const [finalAnswer, setFinalAnswer] = useState("");
   const [events, setEvents] = useState<{ type: string; at: string }[]>([]);
   const modalOpenedAt = useRef<number | null>(null);
+  const aiResponseCompletedAt = useRef<number | null>(null);
 
   const addEvent = (type: string) => setEvents((prev) => [...prev, { type, at: now() }]);
   const score = useMemo(() => answers.reduce((sum, value, index) => sum + (index === 1 ? 6 - value : value), 0), [answers]);
   const canStart = answers.every(Boolean);
   const formattedTime = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+
+  useEffect(() => {
+    if (screen !== "task") return;
+    const handleVisibilityChange = () => {
+      if (document.hidden) setTabSwitched(true);
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
+  }, [screen]);
 
   useEffect(() => {
     if (screen !== "task" || seconds <= 0) return;
@@ -87,13 +100,18 @@ export default function Home() {
         setTyped(aiAnswer.slice(0, index));
         if (index >= aiAnswer.length) {
           window.clearInterval(typing);
+          aiResponseCompletedAt.current = Date.now();
           addEvent("ai_response_completed");
-          if (group === "experimental") window.setTimeout(() => { setShowNudge(true); setNudgeDisplayed(true); }, 1000);
+          if (group === "experimental") window.setTimeout(() => setShowNudge(true), 1000);
         }
       }, 28);
     }, 2000);
     return () => window.clearTimeout(loading);
   }, [isSearching, group]);
+
+  useEffect(() => {
+    setNudgeDisplayed(Boolean(showNudge && group === "experimental"));
+  }, [showNudge, group]);
 
   const startTask = () => {
     const calculatedStyle = score >= 10 ? "impulsive" : "cautious";
@@ -120,10 +138,12 @@ export default function Home() {
 
   const submit = async () => {
     const remaining = seconds;
+    const decisionSeconds = aiResponseCompletedAt.current ? Math.max(0, Math.round((Date.now() - aiResponseCompletedAt.current) / 1000)) : 0;
     setSubmitRemainingSeconds(remaining);
+    setDecisionTimeSeconds(decisionSeconds);
     addEvent("answer_submitted");
     setIsSaving(true);
-    const payload = { session_id: sessionId, assigned_group: group, user_style: style, verification_clicked: verificationClicked, verification_duration_seconds: verificationDuration, time_remaining_seconds: remaining, nudge_displayed: nudgeDisplayed, final_answer_submitted: finalAnswer, is_blind_trust: finalAnswer.includes("35"), events: [...events, { type: "answer_submitted", at: now() }] };
+    const payload = { session_id: sessionId, assigned_group: group, user_style: style, verification_clicked: verificationClicked, verification_duration_seconds: verificationDuration, time_remaining_seconds: remaining, nudge_displayed: nudgeDisplayed, is_copy_pasted: isCopyPasted, decision_time_seconds: decisionSeconds, tab_switched: tabSwitched, final_answer_submitted: finalAnswer, is_blind_trust: finalAnswer.includes("35"), events: [...events, { type: "answer_submitted", at: now() }] };
     const webhookUrl = "https://hook.eu1.make.com/ciqylo3wkv36m8je5vsr53x156x9wxoc";
     const startedAt = Date.now();
 
@@ -148,7 +168,7 @@ export default function Home() {
     }
   };
 
-  const log = { session_id: sessionId, assigned_group: group, user_style: style, verification_clicked: verificationClicked, verification_duration_seconds: verificationDuration, time_remaining_seconds: submitRemainingSeconds, nudge_displayed: nudgeDisplayed, final_answer_submitted: finalAnswer, is_blind_trust: finalAnswer.includes("35"), events };
+  const log = { session_id: sessionId, assigned_group: group, user_style: style, verification_clicked: verificationClicked, verification_duration_seconds: verificationDuration, time_remaining_seconds: submitRemainingSeconds, nudge_displayed: nudgeDisplayed, is_copy_pasted: isCopyPasted, decision_time_seconds: decisionTimeSeconds, tab_switched: tabSwitched, final_answer_submitted: finalAnswer, is_blind_trust: finalAnswer.includes("35"), events };
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -175,7 +195,7 @@ export default function Home() {
 
           {screen === "task" && <motion.section key="task" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid min-h-[calc(100vh-150px)] gap-5 lg:grid-cols-[minmax(250px,0.34fr)_minmax(0,1fr)]">
             <aside className="sticky top-0 z-50 flex max-h-screen self-start flex-col overflow-y-auto border border-[#202723]/15 bg-[#202723]/95 p-6 text-[#f7f4ee] shadow-sm backdrop-blur md:p-8"><div><p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#e56b5d]">Live protocol</p><div className={`mt-4 flex items-center gap-3 font-mono text-5xl tracking-[-0.06em] ${seconds < 60 ? "text-[#e56b5d]" : ""}`}><Clock3 size={26} strokeWidth={1.3} />{formattedTime}</div><p className="mt-2 font-mono text-[10px] uppercase tracking-[0.13em] text-[#f7f4ee]/45">remaining session time</p></div><div className="my-10 h-px bg-[#f7f4ee]/15" /><div><p className="mb-3 font-mono text-[10px] uppercase tracking-[0.18em] text-[#f7f4ee]/45">Research task</p><p className="font-serif text-2xl leading-7">請找出台灣永續飲食政策中，關於學校午餐採用在地食材的具體補貼金額與規定。</p></div><div className="mt-auto pt-10"><div className="mb-3 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-[#f7f4ee]/45"><span>participant profile</span><span>{style === "impulsive" ? "I" : "C"}</span></div><div className="border border-[#f7f4ee]/20 p-3 text-xs text-[#f7f4ee]/70">{style === "impulsive" ? "快速決策傾向" : "反覆確認傾向"}<br /><span className="text-[#f7f4ee]/40">研究分組已隨機配置</span></div></div></aside>
-            <div className="flex min-h-[680px] flex-col border border-[#202723]/15 bg-[#fbfaf6]/75"><div className="flex items-center justify-between border-b border-[#202723]/15 px-6 py-4"><div className="flex items-center gap-3"><div className="flex h-8 w-8 items-center justify-center bg-[#e56b5d] text-white"><Sparkles size={15} /></div><div><p className="font-serif text-lg">研究助理 AI</p><p className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#202723]/45">generative interface / active</p></div></div><span className="font-mono text-[10px] text-[#202723]/40">{group === "experimental" ? "condition E" : "condition C"}</span></div><div className="flex-1 overflow-y-auto p-6 md:p-10"><div className="mb-8 max-w-2xl"><div className="mb-3 flex items-center justify-between"><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#202723]/40">Prompt / 01</p><span className="border border-[#202723]/15 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-[#202723]/40">variable / task</span></div><p className="text-sm leading-7 text-[#202723]/70">請使用下方介面尋找任務所需資訊。你可以自行判斷是否要驗證 AI 的回答。</p></div>{typed && <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl"><div className="mb-2 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#202723]/45"><MessageSquareText size={13} /> AI response <span className="text-[#e56b5d]">· generated</span></div><div className="border-l-2 border-[#e56b5d] bg-[#f1ece2] p-5 text-[15px] leading-8">{typed}{typed.length < aiAnswer.length && <span className="ml-1 inline-block h-4 w-1 animate-pulse bg-[#e56b5d] align-middle" />}</div>{typed.length === aiAnswer.length && <div className="mt-5"><AnimatePresence>{showNudge && <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className={`mb-4 border p-4 ${style === "impulsive" ? "border-[#e56b5d]/40 bg-[#fff0e9]" : "border-[#4d927c]/35 bg-[#edf5f1]"}`}><div className="flex gap-3">{style === "impulsive" ? <ShieldAlert className="shrink-0 text-[#c94f48]" size={18} /> : <Info className="shrink-0 text-[#397a67]" size={18} />}<p className="text-sm leading-6">{style === "impulsive" ? "【高壓防盲從提醒】偵測到目前限時 3 分鐘！根據您的決策風格，您此時極易產生自動化偏差（盲從複製）。本段包含具體金額數據，建議點擊下方按鈕比對，切勿直接複製。" : "【關鍵數據驗證提示】本段包含具體金額數據，已為您準備好「教育部官網公告」比對按鈕，點擊可協助快速驗證。"}</p></div></motion.div>}</AnimatePresence><Button onClick={openVerification} variant="outline" className="h-10 rounded-none border-[#202723]/25 bg-transparent text-xs hover:border-[#e56b5d] hover:text-[#c94f48]"><FileCheck2 className="mr-2" size={15} />開啟教育部官網公告<ChevronRight className="ml-2" size={14} /></Button></div>}</motion.div>}{isSearching && <div className="max-w-2xl"><div className="mb-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#202723]/45">AI response · retrieving</div><div className="space-y-3 border-l-2 border-[#202723]/15 bg-[#f1ece2] p-5"><div className="h-3 w-2/3 animate-pulse bg-[#202723]/10" /><div className="h-3 w-full animate-pulse bg-[#202723]/10" /><div className="h-3 w-1/2 animate-pulse bg-[#202723]/10" /></div></div>}</div><div className="border-t border-[#202723]/15 p-6 md:p-8"><div className="mb-3 flex items-center justify-between"><label className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#202723]/45">Final response / recorded variable</label><span className="text-xs text-[#202723]/40">提交後結束本次紀錄</span></div><Textarea value={finalAnswer} onChange={(event) => setFinalAnswer(event.target.value)} placeholder="寫下你找到的補貼金額與規定……" className="min-h-24 resize-none rounded-none border-[#202723]/20 bg-white/45 text-sm focus-visible:ring-[#e56b5d]" /><div className="mt-3 flex flex-col justify-between gap-3 sm:flex-row"><Button onClick={() => { setIsSearching(true); addEvent("search_requested"); }} disabled={isSearching || Boolean(typed)} className="h-11 justify-center rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48]"><Search className="mr-2" size={16} />請 AI 幫我搜尋</Button><Button onClick={submit} disabled={!finalAnswer.trim() || isSaving} variant="outline" className="h-11 rounded-none border-[#202723]/25 bg-transparent">{isSaving ? <><span className="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#202723]/25 border-t-[#e56b5d]" />Saving data...</> : <><Send className="mr-2" size={15} />送出解答</>}</Button></div></div></div>
+            <div className="flex min-h-[680px] flex-col border border-[#202723]/15 bg-[#fbfaf6]/75"><div className="flex items-center justify-between border-b border-[#202723]/15 px-6 py-4"><div className="flex items-center gap-3"><div className="flex h-8 w-8 items-center justify-center bg-[#e56b5d] text-white"><Sparkles size={15} /></div><div><p className="font-serif text-lg">研究助理 AI</p><p className="font-mono text-[9px] uppercase tracking-[0.16em] text-[#202723]/45">generative interface / active</p></div></div><span className="font-mono text-[10px] text-[#202723]/40">{group === "experimental" ? "condition E" : "condition C"}</span></div><div className="flex-1 overflow-y-auto p-6 md:p-10"><div className="mb-8 max-w-2xl"><div className="mb-3 flex items-center justify-between"><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#202723]/40">Prompt / 01</p><span className="border border-[#202723]/15 px-2 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-[#202723]/40">variable / task</span></div><p className="text-sm leading-7 text-[#202723]/70">請使用下方介面尋找任務所需資訊。你可以自行判斷是否要驗證 AI 的回答。</p></div>{typed && <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="max-w-2xl"><div className="mb-2 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#202723]/45"><MessageSquareText size={13} /> AI response <span className="text-[#e56b5d]">· generated</span></div><div className="border-l-2 border-[#e56b5d] bg-[#f1ece2] p-5 text-[15px] leading-8">{typed}{typed.length < aiAnswer.length && <span className="ml-1 inline-block h-4 w-1 animate-pulse bg-[#e56b5d] align-middle" />}</div>{typed.length === aiAnswer.length && <div className="mt-5"><AnimatePresence>{showNudge && <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className={`mb-4 border p-4 ${style === "impulsive" ? "border-[#e56b5d]/40 bg-[#fff0e9]" : "border-[#4d927c]/35 bg-[#edf5f1]"}`}><div className="flex gap-3">{style === "impulsive" ? <ShieldAlert className="shrink-0 text-[#c94f48]" size={18} /> : <Info className="shrink-0 text-[#397a67]" size={18} />}<p className="text-sm leading-6">{style === "impulsive" ? "【高壓防盲從提醒】偵測到目前限時 3 分鐘！根據您的決策風格，您此時極易產生自動化偏差（盲從複製）。本段包含具體金額數據，建議點擊下方按鈕比對，切勿直接複製。" : "【關鍵數據驗證提示】本段包含具體金額數據，已為您準備好「教育部官網公告」比對按鈕，點擊可協助快速驗證。"}</p></div></motion.div>}</AnimatePresence><Button onClick={openVerification} variant="outline" className="h-10 rounded-none border-[#202723]/25 bg-transparent text-xs hover:border-[#e56b5d] hover:text-[#c94f48]"><FileCheck2 className="mr-2" size={15} />開啟教育部官網公告<ChevronRight className="ml-2" size={14} /></Button></div>}</motion.div>}{isSearching && <div className="max-w-2xl"><div className="mb-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#202723]/45">AI response · retrieving</div><div className="space-y-3 border-l-2 border-[#202723]/15 bg-[#f1ece2] p-5"><div className="h-3 w-2/3 animate-pulse bg-[#202723]/10" /><div className="h-3 w-full animate-pulse bg-[#202723]/10" /><div className="h-3 w-1/2 animate-pulse bg-[#202723]/10" /></div></div>}</div><div className="border-t border-[#202723]/15 p-6 md:p-8"><div className="mb-3 flex items-center justify-between"><label className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#202723]/45">Final response / recorded variable</label><span className="text-xs text-[#202723]/40">提交後結束本次紀錄</span></div><Textarea value={finalAnswer} onChange={(event) => setFinalAnswer(event.target.value)} onPaste={() => setIsCopyPasted(true)} placeholder="寫下你找到的補貼金額與規定……" className="min-h-24 resize-none rounded-none border-[#202723]/20 bg-white/45 text-sm focus-visible:ring-[#e56b5d]" /><div className="mt-3 flex flex-col justify-between gap-3 sm:flex-row"><Button onClick={() => { setIsSearching(true); addEvent("search_requested"); }} disabled={isSearching || Boolean(typed)} className="h-11 justify-center rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48]"><Search className="mr-2" size={16} />請 AI 幫我搜尋</Button><Button onClick={submit} disabled={!finalAnswer.trim() || isSaving} variant="outline" className="h-11 rounded-none border-[#202723]/25 bg-transparent">{isSaving ? <><span className="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#202723]/25 border-t-[#e56b5d]" />Saving data...</> : <><Send className="mr-2" size={15} />送出解答</>}</Button></div></div></div>
           </motion.section>}
 
           {screen === "complete" && <motion.section key="complete" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl py-10 md:py-20"><div className="mb-10 border-b border-[#202723]/15 pb-8"><p className="mb-4 font-mono text-[10px] uppercase tracking-[0.2em] text-[#e56b5d]">Protocol complete / 03</p><h1 className="font-serif text-5xl tracking-[-0.04em]">任務結束，感謝您的參與！</h1><p className="mt-4 text-sm leading-7 text-[#202723]/60">您的操作紀錄已安全送出，本資料僅供學術研究使用。</p></div><div className="mb-6 border border-[#202723]/15 bg-[#fbfaf6]/85 p-6 shadow-[10px_10px_0_rgba(32,39,35,0.05)] md:p-9"><div className="flex items-center justify-between"><div><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#202723]/45">Participant code / session ID</p><p className="mt-4 font-mono text-4xl tracking-[0.16em] text-[#e56b5d] md:text-5xl">{sessionId}</p></div><div className="flex h-12 w-12 items-center justify-center bg-[#edf5f1] text-[#397a67]"><Check size={23} /></div></div><p className="mt-7 border-t border-[#202723]/10 pt-5 text-sm leading-6 text-[#202723]/60">請複製並保留此代碼 (Session ID)，這將作為您領取實驗報酬與填寫後續問卷的憑證。</p></div><a href="#" onClick={(event) => event.preventDefault()} className="flex h-12 items-center justify-between bg-[#e56b5d] px-5 text-sm text-white transition hover:bg-[#c94f48]"><span>前往填寫後測問卷</span><ArrowRight size={17} /></a><p className="mt-5 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-[#202723]/35">Thank you for contributing to the study</p></motion.section>}
