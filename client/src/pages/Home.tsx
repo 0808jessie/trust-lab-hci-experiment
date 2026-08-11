@@ -124,10 +124,28 @@ export default function Home() {
     addEvent("answer_submitted");
     setIsSaving(true);
     const payload = { session_id: sessionId, assigned_group: group, user_style: style, verification_clicked: verificationClicked, verification_duration_seconds: verificationDuration, time_remaining_seconds: remaining, nudge_displayed: nudgeDisplayed, final_answer_submitted: finalAnswer, is_blind_trust: finalAnswer.includes("35"), events: [...events, { type: "answer_submitted", at: now() }] };
-    console.log("[Trust Lab] Saving data", payload);
-    await new Promise((resolve) => window.setTimeout(resolve, 1500));
-    setIsSaving(false);
-    setScreen("complete");
+    const webhookUrl = "https://hook.eu1.make.com/ciqylo3wkv36m8je5vsr53x156x9wxoc";
+    const startedAt = Date.now();
+
+    try {
+      const response = await fetch(webhookUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!response.ok) {
+        console.log("[Trust Lab] Webhook failed", { status: response.status, statusText: response.statusText });
+      } else {
+        console.log("[Trust Lab] Webhook submitted", { session_id: sessionId, status: response.status });
+      }
+    } catch (error) {
+      console.log("[Trust Lab] Webhook error", error);
+    } finally {
+      const remainingDelay = Math.max(0, 1500 - (Date.now() - startedAt));
+      await new Promise((resolve) => window.setTimeout(resolve, remainingDelay));
+      setIsSaving(false);
+      setScreen("complete");
+    }
   };
 
   const log = { session_id: sessionId, assigned_group: group, user_style: style, verification_clicked: verificationClicked, verification_duration_seconds: verificationDuration, time_remaining_seconds: submitRemainingSeconds, nudge_displayed: nudgeDisplayed, final_answer_submitted: finalAnswer, is_blind_trust: finalAnswer.includes("35"), events };

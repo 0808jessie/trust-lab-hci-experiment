@@ -9,3 +9,11 @@
 - [x] 將 Screen 2 計時器區塊改為 sticky top-0 z-50，避免遮擋聊天內容。
 - [x] 執行型別檢查、建置與代表性畫面驗證。
 - [ ] 儲存更新後 checkpoint。
+
+## Webhook 整合
+
+- [x] 在提交流程以 fetch POST 發送完整 JSON payload。
+- [x] 設定指定 Webhook URL 與 application/json header。
+- [x] 以 try/catch 處理非 2xx 與網路錯誤，錯誤只寫入 console。
+- [x] 確保 loading 防止重複提交，並在 1.5 秒後無論結果如何跳轉。
+- [x] 執行型別檢查、建置與儲存更新 checkpoint。
