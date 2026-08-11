@@ -37,3 +37,11 @@
 - [x] 整合時間戳、貼上、分頁切換、查證、提示與任務級追蹤欄位。
 - [x] 更新 Webhook payload 並保留 loading、防重複提交與錯誤容錯。
 - [x] 執行測試、提供可測試預覽並儲存 checkpoint。
+
+## Screen 2 Bug 修復
+
+- [x] 檢查 Task A 搜尋按鈕的 onClick 與 searching state。
+- [x] 修復 AI 回答完成後的 typed state 與作答區解鎖。
+- [x] 放寬並修正「進入下一題」的可點擊條件與 Screen 3 導覽。
+- [x] 執行互動流程檢查、型別檢查與建置。
+- [x] 更新預覽並儲存修復 checkpoint。
