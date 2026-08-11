@@ -45,3 +45,12 @@
 - [x] 放寬並修正「進入下一題」的可點擊條件與 Screen 3 導覽。
 - [x] 執行互動流程檢查、型別檢查與建置。
 - [x] 更新預覽並儲存修復 checkpoint。
+
+## Iteration 9 UX 調整
+
+- [x] 解鎖 Task A 與 Task B textarea，移除 AI 回覆完成前的 disabled 限制。
+- [x] 新增 `task_a_ai_clicked`、`task_b_ai_clicked` 並納入 Webhook payload。
+- [x] 將 Task A AI 摘要與維基百科原文分離。
+- [x] 新增 Screen 2.5 過場與正式任務開始按鈕。
+- [x] 確保 Task B 3 分鐘倒數只在 Screen 2.5 按鈕後啟動。
+- [x] 執行型別檢查、建置、預覽與 checkpoint。
