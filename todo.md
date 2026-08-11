@@ -27,3 +27,13 @@
 - [x] 新增 Screen 2 期間的 `visibilitychange` 與 `tab_switched`。
 - [x] 將新欄位與修正後欄位放入 Webhook payload。
 - [x] 執行型別檢查、建置並儲存 checkpoint。
+
+## Iteration 8 全面升級
+
+- [x] 讀取並整理 `pasted_content_2.txt` 的完整流程與資料欄位規格。
+- [x] 重構 Screen 1 的前測、計分與分派邏輯。
+- [x] 實作 Screen 2 的雙任務機制、AI 互動與倒數計時動畫。
+- [x] 實作 Screen 3 驗證流程與 Screen 4 盲性結束畫面。
+- [x] 整合時間戳、貼上、分頁切換、查證、提示與任務級追蹤欄位。
+- [x] 更新 Webhook payload 並保留 loading、防重複提交與錯誤容錯。
+- [x] 執行測試、提供可測試預覽並儲存 checkpoint。
