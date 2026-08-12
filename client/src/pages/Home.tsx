@@ -34,6 +34,7 @@ export default function Home() {
   const [sessionId] = useState(() => createSessionId());
   const [group] = useState<Group>(() => (Math.random() > 0.5 ? "experimental" : "control"));
   const [style, setStyle] = useState<Style>("cautious");
+  const [preTestScore, setPreTestScore] = useState<number>(0);
   const [answers, setAnswers] = useState<number[]>([0, 0, 0, 0, 0]);
   const [taskASeconds, setTaskASeconds] = useState(300);
   const [taskBSeconds, setTaskBSeconds] = useState(180);
@@ -140,7 +141,7 @@ export default function Home() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskASearching, taskBSearching]);
 
-  const startTaskA = () => { setStyle(score >= 15 ? "impulsive" : "cautious"); addEvent("task_a_setup_completed"); setScreen(1.5); };
+  const startTaskA = () => { setPreTestScore(score); setStyle(score >= 15 ? "impulsive" : "cautious"); addEvent("task_a_setup_completed"); setScreen(1.5); };
   const startWarmup = () => { setTaskAStartedAt(Date.now()); addEvent("task_a_started"); setScreen(2); };
   const goToTaskB = () => {
     const decisionSeconds = taskAAnswerFinishedAt.current ? Math.max(0, Math.round((Date.now() - taskAAnswerFinishedAt.current) / 1000)) : 0;
@@ -165,6 +166,7 @@ export default function Home() {
       session_id: sessionId,
       assigned_group: group,
       user_style: style,
+      pre_test_score: preTestScore,
       submission_timestamp: timestamp,
       task_a_ai_clicked: taskAAiClicked,
       task_a_verified: taskAVerified,

@@ -88,3 +88,10 @@
 - [x] 記錄 Task B 提交時間、剩餘秒數與「35」盲從判定。
 - [x] 在 Screen 4 fetch body 完整包含 21 個指定 key。
 - [x] 執行型別檢查、建置、payload 靜態驗收、預覽並儲存 checkpoint。
+
+## Iteration 15 前測原始總分
+
+- [x] 建立 `pre_test_score` 全局 state，保存 1–25 的前測原始總分。
+- [x] 在完成 Screen 1 計分與分派時更新 `pre_test_score`。
+- [x] 將 `pre_test_score` 加入 Screen 4 Webhook JSON payload，使總欄位數為 22。
+- [x] 執行型別檢查、建置、payload 靜態驗收、預覽並儲存 checkpoint。
