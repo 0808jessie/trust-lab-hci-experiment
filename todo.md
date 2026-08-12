@@ -54,3 +54,12 @@
 - [x] 新增 Screen 2.5 過場與正式任務開始按鈕。
 - [x] 確保 Task B 3 分鐘倒數只在 Screen 2.5 按鈕後啟動。
 - [x] 執行型別檢查、建置、預覽與 checkpoint。
+
+## Iteration 10–11 流程與壓力 UI
+
+- [x] 新增 Screen 0 系統入口首頁，按鈕導向 Screen 1。
+- [x] 新增 Screen 1.5 任務一前導，按鈕後才進入 Screen 2。
+- [x] 重構 Screen 2.5 為限時期中測驗前導，按鈕後才進入 Screen 3 並啟動 3 分鐘倒數。
+- [x] 在 Screen 3 sticky 任務資訊區加入 15% 成績壓力板。
+- [x] 最後 60 秒讓成績壓力板同步輕微 shake，並尊重 reduced motion。
+- [x] 驗證 Screen 0–4 導覽、計時器、payload 與預覽，儲存新 checkpoint。

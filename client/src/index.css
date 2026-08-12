@@ -65,3 +65,11 @@ button { transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-
 button:active { transform: scale(0.97); }
 ::selection { background: #e56b5d; color: #fff; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: 0.01ms !important; } }
+
+@keyframes score-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-2px) rotate(-0.4deg); }
+  75% { transform: translateX(2px) rotate(0.4deg); }
+}
+
+.animate-score-shake { animation: score-shake 420ms ease-in-out 1; }
