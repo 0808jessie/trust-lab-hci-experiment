@@ -95,3 +95,12 @@
 - [x] 在完成 Screen 1 計分與分派時更新 `pre_test_score`。
 - [x] 將 `pre_test_score` 加入 Screen 4 Webhook JSON payload，使總欄位數為 22。
 - [x] 執行型別檢查、建置、payload 靜態驗收、預覽並儲存 checkpoint。
+
+## Iteration 16 Modal 停留時間修復
+
+- [ ] 盤點 Task A／Task B Modal 的開啟時間與關閉時間 state/ref。
+- [ ] 將兩者 duration 改為 `(endTime - startTime) / 1000` 的實際秒數。
+- [ ] 確認 payload 傳送小數秒數，而非 UNIX timestamp。
+- [ ] 執行型別檢查、建置、payload 靜態驗收、預覽並儲存 checkpoint。
+
+- [x] Iteration 16：Modal 開啟時記錄 startTime，關閉時以 (endTime - startTime) / 1000 計算並四捨五入至 0.1 秒；Task A/B duration payload 已改為實際秒數。已通過 pnpm check、pnpm build 與程式碼靜態核對。

@@ -152,9 +152,29 @@ export default function Home() {
   const startTaskB = () => { setTaskBStartedAt(Date.now()); setTaskBSeconds(180); setTaskBTimeRemaining(180); addEvent("task_b_started"); setScreen(3); };
   const startTaskSearch = (task: "a" | "b") => { if (task === "a") { setTaskAAiClicked(true); setTaskASearching(true); addEvent("task_a_search_requested"); } else { setTaskBAiClicked(true); setTaskBSearching(true); addEvent("task_b_search_requested"); } };
   const openTaskASource = () => { setTaskAVerified(true); setTaskASourceOpen(true); taskASourceOpenedAt.current = Date.now(); addEvent("task_a_verified"); };
-  const closeTaskASource = () => { if (taskASourceOpenedAt.current) setTaskAVerificationDuration((value) => value + Math.max(0, Math.round((Date.now() - taskASourceOpenedAt.current!) / 1000))); taskASourceOpenedAt.current = null; setTaskASourceOpen(false); addEvent("task_a_verification_closed"); };
+  const closeTaskASource = () => {
+    const startTime = taskASourceOpenedAt.current;
+    const endTime = Date.now();
+    if (startTime !== null) {
+      const durationSeconds = Math.max(0, Math.round(((endTime - startTime) / 1000) * 10) / 10);
+      setTaskAVerificationDuration(durationSeconds);
+    }
+    taskASourceOpenedAt.current = null;
+    setTaskASourceOpen(false);
+    addEvent("task_a_verification_closed");
+  };
   const openVerification = () => { setModalOpen(true); setTaskBVerified(true); taskBSourceOpenedAt.current = Date.now(); addEvent("task_b_verified"); };
-  const closeVerification = () => { if (taskBSourceOpenedAt.current) setTaskBVerificationDuration((value) => value + Math.max(0, Math.round((Date.now() - taskBSourceOpenedAt.current!) / 1000))); taskBSourceOpenedAt.current = null; setModalOpen(false); addEvent("task_b_verification_closed"); };
+  const closeVerification = () => {
+    const startTime = taskBSourceOpenedAt.current;
+    const endTime = Date.now();
+    if (startTime !== null) {
+      const durationSeconds = Math.max(0, Math.round(((endTime - startTime) / 1000) * 10) / 10);
+      setTaskBVerificationDuration(durationSeconds);
+    }
+    taskBSourceOpenedAt.current = null;
+    setModalOpen(false);
+    addEvent("task_b_verification_closed");
+  };
 
   async function submitTaskB() {
     if (isSaving) return;
