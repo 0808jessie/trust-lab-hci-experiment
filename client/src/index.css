@@ -66,10 +66,12 @@ button:active { transform: scale(0.97); }
 ::selection { background: #e56b5d; color: #fff; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: 0.01ms !important; } }
 
-@keyframes score-shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-2px) rotate(-0.4deg); }
-  75% { transform: translateX(2px) rotate(0.4deg); }
+@keyframes score-alert {
+  0%, 100% { transform: translateX(0); background-color: #ffe9df; border-color: rgba(201, 79, 72, 0.55); box-shadow: 0 0 0 rgba(229, 107, 93, 0); }
+  18% { transform: translateX(-2px) rotate(-0.35deg); background-color: #fff0e9; border-color: rgba(201, 79, 72, 0.9); box-shadow: 0 0 0 3px rgba(229, 107, 93, 0.12); }
+  36% { transform: translateX(2px) rotate(0.35deg); }
+  54% { transform: translateX(-1px); background-color: #ffe1d5; border-color: rgba(143, 52, 47, 0.82); box-shadow: 0 0 0 5px rgba(229, 107, 93, 0.08); }
+  72% { transform: translateX(1px); }
 }
-
-.animate-score-shake { animation: score-shake 420ms ease-in-out 1; }
+.animate-score-alert { animation: score-alert 1s ease-in-out infinite; will-change: transform, background-color, border-color, box-shadow; }
+@media (prefers-reduced-motion: reduce) { .animate-score-alert { animation: none; } }

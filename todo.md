@@ -63,3 +63,10 @@
 - [x] 在 Screen 3 sticky 任務資訊區加入 15% 成績壓力板。
 - [x] 最後 60 秒讓成績壓力板同步輕微 shake，並尊重 reduced motion。
 - [x] 驗證 Screen 0–4 導覽、計時器、payload 與預覽，儲存新 checkpoint。
+
+## Iteration 12 UI 優化
+
+- [x] 移除 TASK CONDITION、baseline/high pressure 與其他暴露分組或陷阱條件的畫面文字。
+- [x] 將成績壓力板改為自然線上測驗語氣的兩行文案。
+- [x] 實作最後 15 秒每秒一次 shake 與微閃爍 flash，保留 reduced-motion。
+- [x] 執行型別檢查、建置、視覺預覽並儲存 checkpoint。
