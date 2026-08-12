@@ -78,3 +78,13 @@
 - [x] 增加卡片內距與行距，突出「尚未送出」狀態。
 - [x] 確認最後 15 秒 shake＋flash 仍套用於重構後卡片。
 - [x] 執行型別檢查、建置、預覽並儲存 checkpoint。
+
+## Iteration 14 狀態與 Webhook 升級
+
+- [x] 盤點現有 state、事件與 Webhook payload，建立 21 欄位對照表。
+- [x] 建立 Task A／Task B 專屬 AI、查證、貼上、分頁與答案 state。
+- [x] 實作兩個驗證 Modal 的開關時間與秒數計算。
+- [x] 實作兩個任務的 AI 完成至下一步／提交決策時間。
+- [x] 記錄 Task B 提交時間、剩餘秒數與「35」盲從判定。
+- [x] 在 Screen 4 fetch body 完整包含 21 個指定 key。
+- [x] 執行型別檢查、建置、payload 靜態驗收、預覽並儲存 checkpoint。

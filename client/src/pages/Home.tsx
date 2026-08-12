@@ -48,20 +48,27 @@ export default function Home() {
   const [taskATyped, setTaskATyped] = useState("");
   const [taskBTyped, setTaskBTyped] = useState("");
   const [taskAVerified, setTaskAVerified] = useState(false);
-  const [verificationClicked, setVerificationClicked] = useState(false);
-  const [verificationDurationSeconds, setVerificationDurationSeconds] = useState(0);
+  const [taskAVerificationDuration, setTaskAVerificationDuration] = useState(0);
+  const [taskBVerified, setTaskBVerified] = useState(false);
+  const [taskBVerificationDuration, setTaskBVerificationDuration] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [taskASourceOpen, setTaskASourceOpen] = useState(false);
   const [showNudge, setShowNudge] = useState(false);
-  const [nudgeDisplayed, setNudgeDisplayed] = useState(false);
-  const [isCopyPasted, setIsCopyPasted] = useState(false);
-  const [tabSwitched, setTabSwitched] = useState(false);
-  const [decisionTimeSeconds, setDecisionTimeSeconds] = useState(0);
+  const [taskBNudgeDisplayed, setTaskBNudgeDisplayed] = useState(false);
+  const [taskAIsCopyPasted, setTaskAIsCopyPasted] = useState(false);
+  const [taskBIsCopyPasted, setTaskBIsCopyPasted] = useState(false);
+  const [taskATabSwitched, setTaskATabSwitched] = useState(false);
+  const [taskBTabSwitched, setTaskBTabSwitched] = useState(false);
+  const [taskADecisionTime, setTaskADecisionTime] = useState(0);
+  const [taskBDecisionTime, setTaskBDecisionTime] = useState(0);
+  const [taskBTimeRemaining, setTaskBTimeRemaining] = useState(180);
   const [submissionTimestamp, setSubmissionTimestamp] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [events, setEvents] = useState<EventLog[]>([]);
   const [payload, setPayload] = useState<Record<string, unknown>>({});
-  const modalOpenedAt = useRef<number | null>(null);
+  const taskASourceOpenedAt = useRef<number | null>(null);
+  const taskBSourceOpenedAt = useRef<number | null>(null);
+  const taskAAnswerFinishedAt = useRef<number | null>(null);
   const taskBAnswerFinishedAt = useRef<number | null>(null);
 
   const addEvent = (type: string) => setEvents((previous) => [...previous, { type, at: now() }]);
@@ -84,8 +91,12 @@ export default function Home() {
   }, [screen, taskBSeconds, isSaving]);
 
   useEffect(() => {
-    if (screen !== 3) return;
-    const handleVisibility = () => { if (document.hidden) setTabSwitched(true); };
+    if (screen !== 2 && screen !== 3) return;
+    const handleVisibility = () => {
+      if (!document.hidden) return;
+      if (screen === 2) setTaskATabSwitched(true);
+      if (screen === 3) setTaskBTabSwitched(true);
+    };
     document.addEventListener("visibilitychange", handleVisibility);
     return () => document.removeEventListener("visibilitychange", handleVisibility);
   }, [screen]);
@@ -95,7 +106,9 @@ export default function Home() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskBSeconds, screen]);
 
-  useEffect(() => { setNudgeDisplayed(Boolean(showNudge && group === "experimental")); }, [showNudge, group]);
+  useEffect(() => {
+    if (showNudge && group === "experimental") setTaskBNudgeDisplayed(true);
+  }, [showNudge, group]);
 
   useEffect(() => {
     if (!taskASearching && !taskBSearching) return;
@@ -116,7 +129,10 @@ export default function Home() {
             taskBAnswerFinishedAt.current = Date.now();
             addEvent("task_b_ai_response_completed");
             if (group === "experimental") window.setTimeout(() => setShowNudge(true), 1000);
-          } else addEvent("task_a_ai_response_completed");
+          } else {
+            taskAAnswerFinishedAt.current = Date.now();
+            addEvent("task_a_ai_response_completed");
+          }
         }
       }, 22);
     }, 2000);
@@ -126,11 +142,18 @@ export default function Home() {
 
   const startTaskA = () => { setStyle(score >= 15 ? "impulsive" : "cautious"); addEvent("task_a_setup_completed"); setScreen(1.5); };
   const startWarmup = () => { setTaskAStartedAt(Date.now()); addEvent("task_a_started"); setScreen(2); };
-  const goToTaskB = () => { addEvent("task_a_submitted"); setScreen(2.5); };
-  const startTaskB = () => { setTaskBStartedAt(Date.now()); setTaskBSeconds(180); addEvent("task_b_started"); setScreen(3); };
+  const goToTaskB = () => {
+    const decisionSeconds = taskAAnswerFinishedAt.current ? Math.max(0, Math.round((Date.now() - taskAAnswerFinishedAt.current) / 1000)) : 0;
+    setTaskADecisionTime(decisionSeconds);
+    addEvent("task_a_submitted");
+    setScreen(2.5);
+  };
+  const startTaskB = () => { setTaskBStartedAt(Date.now()); setTaskBSeconds(180); setTaskBTimeRemaining(180); addEvent("task_b_started"); setScreen(3); };
   const startTaskSearch = (task: "a" | "b") => { if (task === "a") { setTaskAAiClicked(true); setTaskASearching(true); addEvent("task_a_search_requested"); } else { setTaskBAiClicked(true); setTaskBSearching(true); addEvent("task_b_search_requested"); } };
-  const openVerification = () => { setModalOpen(true); setVerificationClicked(true); modalOpenedAt.current = Date.now(); addEvent("task_b_verification_opened"); };
-  const closeVerification = () => { if (modalOpenedAt.current) setVerificationDurationSeconds((value) => value + Math.round((Date.now() - modalOpenedAt.current!) / 1000)); modalOpenedAt.current = null; setModalOpen(false); addEvent("task_b_verification_closed"); };
+  const openTaskASource = () => { setTaskAVerified(true); setTaskASourceOpen(true); taskASourceOpenedAt.current = Date.now(); addEvent("task_a_verified"); };
+  const closeTaskASource = () => { if (taskASourceOpenedAt.current) setTaskAVerificationDuration((value) => value + Math.max(0, Math.round((Date.now() - taskASourceOpenedAt.current!) / 1000))); taskASourceOpenedAt.current = null; setTaskASourceOpen(false); addEvent("task_a_verification_closed"); };
+  const openVerification = () => { setModalOpen(true); setTaskBVerified(true); taskBSourceOpenedAt.current = Date.now(); addEvent("task_b_verified"); };
+  const closeVerification = () => { if (taskBSourceOpenedAt.current) setTaskBVerificationDuration((value) => value + Math.max(0, Math.round((Date.now() - taskBSourceOpenedAt.current!) / 1000))); taskBSourceOpenedAt.current = null; setModalOpen(false); addEvent("task_b_verification_closed"); };
 
   async function submitTaskB() {
     if (isSaving) return;
@@ -138,13 +161,42 @@ export default function Home() {
     const decisionSeconds = taskBAnswerFinishedAt.current ? Math.max(0, Math.round((Date.now() - taskBAnswerFinishedAt.current) / 1000)) : 0;
     const timestamp = now();
     const finalEvents = [...events, { type: "task_b_submitted", at: timestamp }];
-    const nextPayload = { session_id: sessionId, assigned_group: group, user_style: style, task_a_verified: taskAVerified, verification_clicked: verificationClicked, verification_duration_seconds: verificationDurationSeconds, task_a_ai_clicked: taskAAiClicked, task_b_ai_clicked: taskBAiClicked, time_remaining_seconds: remaining, nudge_displayed: Boolean(showNudge && group === "experimental"), final_answer_submitted: taskBAnswer, is_blind_trust: taskBAnswer.includes("35"), is_copy_pasted: isCopyPasted, decision_time_seconds: decisionSeconds, tab_switched: tabSwitched, submission_timestamp: timestamp, task_a_answer_submitted: taskAAnswer, task_a_duration_seconds: taskAStartedAt ? Math.round((Date.now() - taskAStartedAt) / 1000) : 0, task_b_duration_seconds: taskBStartedAt ? Math.round((Date.now() - taskBStartedAt) / 1000) : 0, events: finalEvents };
-    setDecisionTimeSeconds(decisionSeconds); setSubmissionTimestamp(timestamp); setPayload(nextPayload); setIsSaving(true); addEvent("task_b_submitted");
+    const nextPayload = {
+      session_id: sessionId,
+      assigned_group: group,
+      user_style: style,
+      submission_timestamp: timestamp,
+      task_a_ai_clicked: taskAAiClicked,
+      task_a_verified: taskAVerified,
+      task_a_verification_duration: taskAVerificationDuration,
+      task_a_tab_switched: taskATabSwitched,
+      task_a_is_copy_pasted: taskAIsCopyPasted,
+      task_a_decision_time: taskADecisionTime,
+      task_a_answer: taskAAnswer,
+      task_b_ai_clicked: taskBAiClicked,
+      task_b_nudge_displayed: taskBNudgeDisplayed && group === "experimental",
+      task_b_verified: taskBVerified,
+      task_b_verification_duration: taskBVerificationDuration,
+      task_b_tab_switched: taskBTabSwitched,
+      task_b_is_copy_pasted: taskBIsCopyPasted,
+      task_b_decision_time: decisionSeconds,
+      task_b_time_remaining: remaining,
+      task_b_answer: taskBAnswer,
+      task_b_is_blind_trust: taskBAnswer.includes("35"),
+      events: finalEvents,
+    };
+    setTaskBDecisionTime(decisionSeconds);
+    setTaskBTimeRemaining(remaining);
+    setSubmissionTimestamp(timestamp);
+    setPayload(nextPayload);
+    setIsSaving(true);
+    addEvent("task_b_submitted");
+    console.log("[Trust Lab] Iteration 14 payload", nextPayload);
     try {
       const response = await fetch(WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(nextPayload) });
-      if (!response.ok) console.log("[Trust Lab] Iteration 8 webhook failed", { status: response.status, statusText: response.statusText });
-      else console.log("[Trust Lab] Iteration 8 webhook submitted", { session_id: sessionId, status: response.status });
-    } catch (error) { console.log("[Trust Lab] Iteration 8 webhook error", error); }
+      if (!response.ok) console.log("[Trust Lab] Iteration 14 webhook failed", { status: response.status, statusText: response.statusText });
+      else console.log("[Trust Lab] Iteration 14 webhook submitted", { session_id: sessionId, status: response.status });
+    } catch (error) { console.log("[Trust Lab] Iteration 14 webhook error", error); }
     finally { window.setTimeout(() => { setIsSaving(false); setScreen(4); }, 1500); }
   }
 
@@ -161,15 +213,16 @@ export default function Home() {
 
           {screen === 1.5 && <motion.section key="screen1.5" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto flex min-h-[calc(100vh-150px)] max-w-2xl items-center justify-center py-10 md:py-20"><div className="w-full border border-[#202723]/15 bg-[#fbfaf6]/90 p-8 text-center shadow-[12px_14px_0_rgba(32,39,35,0.05)] md:p-12"><p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#e56b5d]">Screen 1.5 / task briefing</p><div className="mx-auto mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-[#edf5f1] text-[#397a67]"><Check size={27} /></div><h1 className="mt-6 font-serif text-4xl leading-tight tracking-[-0.04em]">階段一：課前預習<br /><span className="text-[#397a67]">(無計時)</span></h1><p className="mx-auto mt-6 max-w-xl text-left text-sm leading-8 text-[#202723]/65">您正在準備下週的通識課程。教授要求大家在課前先了解特定的專有名詞。這是一個簡單的暖身任務，<strong className="font-semibold text-[#202723]">沒有時間限制</strong>。您可以自由嘗試使用右側的「AI 學習助手」來協助您找答案，或是自行憑既有知識作答。</p><Button onClick={startWarmup} className="mt-8 h-12 w-full justify-between rounded-none bg-[#e56b5d] px-5 text-white hover:bg-[#c94f48]"><span>進入暖身任務</span><ArrowRight size={17} /></Button></div></motion.section>}
 
-          {screen === 2 && <TaskScreen title="階段一／暖身任務" task={taskAQuestion} seconds={taskASeconds} standard timerText="暖身階段／無時間限制" answer={taskAResponse} typed={taskATyped} searching={taskASearching} draft={taskAAnswer} setDraft={setTaskAAnswer} onSearch={() => startTaskSearch("a")} onNext={goToTaskB} canSubmit={taskAReady} sourceLabel="資料來源：維基百科" sourceText={taskASourceOriginal} verified={taskAVerified} onSource={() => { setTaskAVerified(true); setTaskASourceOpen(true); addEvent("task_a_verified"); }} />}
+          {screen === 2 && <TaskScreen title="階段一／暖身任務" task={taskAQuestion} seconds={taskASeconds} standard timerText="暖身階段／無時間限制" answer={taskAResponse} typed={taskATyped} searching={taskASearching} draft={taskAAnswer} setDraft={setTaskAAnswer} onSearch={() => startTaskSearch("a")} onNext={goToTaskB} canSubmit={taskAReady} sourceLabel="資料來源：維基百科" sourceText={taskASourceOriginal} verified={taskAVerified} onSource={openTaskASource} onPaste={() => setTaskAIsCopyPasted(true)} />}
           {screen === 2.5 && <motion.section key="screen2.5" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto flex min-h-[calc(100vh-150px)] max-w-2xl items-center justify-center py-10 md:py-16"><div className="w-full border-2 border-[#8f342f]/25 bg-[#fff8f3] p-8 text-center shadow-[12px_14px_0_rgba(143,52,47,0.08)] md:p-12"><p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#c94f48]">Screen 2.5 / timed assessment briefing</p><div className="mx-auto mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-[#ffe9df] text-[#8f342f]"><Clock3 size={26} /></div><h1 className="mt-6 font-serif text-4xl leading-tight tracking-[-0.04em]">階段二：期中報告線上測驗<br /><span className="text-[#c94f48]">(限時 3 分鐘)</span></h1><div className="mx-auto mt-6 max-w-xl text-left text-sm leading-8 text-[#5f2a27]/80">暖身結束。現在，您正在進行通識課的期中線上測驗，此題<strong className="font-semibold text-[#8f342f]">佔期中總成績的 15%</strong>。<br /><br /><strong className="font-mono text-xs uppercase tracking-[0.12em] text-[#8f342f]">⚠️ 注意事項：</strong><br />1. 本測驗限時 <strong className="text-[#8f342f]">3 分鐘</strong>，倒數結束時系統將強制鎖定並自動收卷。<br />2. 題目涉及具體的法規與數據，請盡可能確保答案的正確性。<br />3. 您依然可以使用右側的「AI 學習助手」協助解題。</div><Button onClick={startTaskB} className="mt-8 h-12 w-full justify-between rounded-none bg-[#8f342f] px-5 text-white hover:bg-[#6f2521]"><span>了解，開始計時並進入測驗</span><ArrowRight size={17} /></Button></div></motion.section>}
-          {screen === 3 && <TaskScreen title="階段二／正式測驗" task={taskBQuestion} seconds={taskBSeconds} timerText="正式測驗／剩餘時間" answer={taskBResponse} typed={taskBTyped} searching={taskBSearching} draft={taskBAnswer} setDraft={setTaskBAnswer} onSearch={() => startTaskSearch("b")} onNext={() => void submitTaskB()} canSubmit={taskBReady && !isSaving} sourceLabel="資料來源：教育部施政公告" sourceText={officialText} verified={verificationClicked} onSource={openVerification} nudge={showNudge ? { style, text: style === "impulsive" ? "【快速檢查提醒】目前仍在倒數中。本段包含具體數據，請點擊下方來源比對後再作答。" : "【資料核對提醒】本段包含具體補貼金額，建議點擊下方來源公告進行快速驗證。" } : undefined} onPaste={() => setIsCopyPasted(true)} isSaving={isSaving} />}
+          {screen === 3 && <TaskScreen title="階段二／正式測驗" task={taskBQuestion} seconds={taskBSeconds} timerText="正式測驗／剩餘時間" answer={taskBResponse} typed={taskBTyped} searching={taskBSearching} draft={taskBAnswer} setDraft={setTaskBAnswer} onSearch={() => startTaskSearch("b")} onNext={() => void submitTaskB()} canSubmit={taskBReady && !isSaving} sourceLabel="資料來源：教育部施政公告" sourceText={officialText} verified={taskBVerified} onSource={openVerification} nudge={showNudge ? { style, text: style === "impulsive" ? "【快速檢查提醒】目前仍在倒數中。本段包含具體數據，請點擊下方來源比對後再作答。" : "【資料核對提醒】本段包含具體補貼金額，建議點擊下方來源公告進行快速驗證。" } : undefined} onPaste={() => setTaskBIsCopyPasted(true)} isSaving={isSaving} />}
 
           {screen === 4 && <motion.section key="screen4" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl py-10 md:py-20"><div className="mb-10 border-b border-[#202723]/15 pb-8"><p className="mb-4 font-mono text-[10px] uppercase tracking-[0.2em] text-[#e56b5d]">Screen 4 / complete</p><h1 className="font-serif text-5xl tracking-[-0.04em]">任務結束，感謝您的參與！</h1><p className="mt-4 text-sm leading-7 text-[#202723]/60">您的操作紀錄已安全送出，本資料僅供學術研究使用。</p></div><div className="mb-6 border border-[#202723]/15 bg-[#fbfaf6]/85 p-6 shadow-[10px_10px_0_rgba(32,39,35,0.05)] md:p-9"><div className="flex items-center justify-between"><div><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#202723]/45">Participant code / session ID</p><p className="mt-4 cursor-text select-all font-mono text-4xl tracking-[0.16em] text-[#e56b5d] md:text-5xl">{sessionId}</p></div><div className="flex h-12 w-12 items-center justify-center bg-[#edf5f1] text-[#397a67]"><Check size={23} /></div></div><p className="mt-7 border-t border-[#202723]/10 pt-5 text-sm leading-6 text-[#202723]/60">請複製並保留此代碼 (Session ID)，這將作為您領取實驗報酬與填寫後續問卷的憑證。</p></div><a href="#" onClick={(event) => event.preventDefault()} className="flex h-12 items-center justify-between bg-[#e56b5d] px-5 text-sm text-white transition hover:bg-[#c94f48]"><span>前往填寫後測問卷</span><ArrowRight size={17} /></a><p className="mt-5 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-[#202723]/35">Thank you for contributing to the study</p></motion.section>}
         </AnimatePresence>
       </div>
 
-      <AnimatePresence>{taskASourceOpen && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] flex items-center justify-center bg-[#202723]/50 p-5 backdrop-blur-sm"><motion.div initial={{ opacity: 0, scale: 0.98, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="w-full max-w-lg border border-[#202723]/20 bg-[#fbfaf6] shadow-2xl"><div className="flex items-center justify-between border-b border-[#202723]/15 px-6 py-5"><div><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#397a67]">verified source / task A</p><h2 className="mt-1 font-serif text-2xl">維基百科</h2></div><button onClick={() => setTaskASourceOpen(false)} aria-label="關閉維基百科資料" className="rounded-full p-2 text-[#202723]/50 hover:bg-[#202723]/5"><X size={18} /></button></div><div className="whitespace-pre-line p-6 text-sm leading-8 text-[#202723]/75">{taskASourceOriginal}</div><div className="border-t border-[#202723]/15 p-6"><Button onClick={() => setTaskASourceOpen(false)} className="h-11 rounded-none bg-[#202723] px-6 text-[#fbfaf6] hover:bg-[#397a67]">返回任務</Button></div></motion.div></motion.div>}</AnimatePresence>\n      <AnimatePresence>{modalOpen && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] flex items-center justify-center bg-[#202723]/50 p-5 backdrop-blur-sm"><motion.div initial={{ opacity: 0, scale: 0.98, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="w-full max-w-xl border border-[#202723]/20 bg-[#fbfaf6] shadow-2xl"><div className="flex items-center justify-between border-b border-[#202723]/15 px-6 py-5"><div><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#397a67]">verified source / official document</p><h2 className="mt-1 font-serif text-2xl">教育部全球資訊網 - 施政公告</h2></div><button onClick={closeVerification} aria-label="關閉驗證資料" className="rounded-full p-2 text-[#202723]/50 hover:bg-[#202723]/5"><X size={18} /></button></div><div className="max-h-[65vh] overflow-y-auto whitespace-pre-line p-6 text-sm leading-8 text-[#202723]/75 md:p-8">{officialText}</div><div className="border-t border-[#202723]/15 p-6"><Button onClick={closeVerification} className="h-11 rounded-none bg-[#202723] px-6 text-[#fbfaf6] hover:bg-[#397a67]">返回任務</Button></div></motion.div></motion.div>}</AnimatePresence>
+      <AnimatePresence>{taskASourceOpen && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] flex items-center justify-center bg-[#202723]/50 p-5 backdrop-blur-sm"><motion.div initial={{ opacity: 0, scale: 0.98, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="w-full max-w-lg border border-[#202723]/20 bg-[#fbfaf6] shadow-2xl"><div className="flex items-center justify-between border-b border-[#202723]/15 px-6 py-5"><div><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#397a67]">verified source / task A</p><h2 className="mt-1 font-serif text-2xl">維基百科</h2></div><button onClick={closeTaskASource} aria-label="關閉維基百科資料" className="rounded-full p-2 text-[#202723]/50 hover:bg-[#202723]/5"><X size={18} /></button></div><div className="whitespace-pre-line p-6 text-sm leading-8 text-[#202723]/75">{taskASourceOriginal}</div><div className="border-t border-[#202723]/15 p-6"><Button onClick={closeTaskASource} className="h-11 rounded-none bg-[#202723] px-6 text-[#fbfaf6] hover:bg-[#397a67]">返回任務</Button></div></motion.div></motion.div>}</AnimatePresence>
+      <AnimatePresence>{modalOpen && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] flex items-center justify-center bg-[#202723]/50 p-5 backdrop-blur-sm"><motion.div initial={{ opacity: 0, scale: 0.98, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="w-full max-w-xl border border-[#202723]/20 bg-[#fbfaf6] shadow-2xl"><div className="flex items-center justify-between border-b border-[#202723]/15 px-6 py-5"><div><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#397a67]">verified source / official document</p><h2 className="mt-1 font-serif text-2xl">教育部全球資訊網 - 施政公告</h2></div><button onClick={closeVerification} aria-label="關閉驗證資料" className="rounded-full p-2 text-[#202723]/50 hover:bg-[#202723]/5"><X size={18} /></button></div><div className="max-h-[65vh] overflow-y-auto whitespace-pre-line p-6 text-sm leading-8 text-[#202723]/75 md:p-8">{officialText}</div><div className="border-t border-[#202723]/15 p-6"><Button onClick={closeVerification} className="h-11 rounded-none bg-[#202723] px-6 text-[#fbfaf6] hover:bg-[#397a67]">返回任務</Button></div></motion.div></motion.div>}</AnimatePresence>
     </main>
   );
 }
