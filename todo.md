@@ -119,3 +119,20 @@
 - [x] Screen 4 串接後測問卷 URL，使用新分頁開啟。
 - [x] 完成型別檢查、建置與邊界情境驗證。
 
+
+## Product Design Harness：整體流程合理性審查
+
+- [x] 核對 Screen 0 → Screen 1 → Screen 1.5 → Task A → Screen 2.5 → Task B → Screen 4 → 後測問卷的完整路徑。
+- [x] 評估受試者心智模型、操作恢復、時間壓力與流程摩擦。
+- [x] 評估查證行為、盲從判定、Webhook、強制收卷與後測交接的證據有效性。
+- [x] 產出 User／Evidence／Business Flow 審查與 Gate 結論；本輪不修改程式碼。
+
+
+## Iteration 18：正式收案前防護優化
+
+- [ ] Task A／Task B 空白答案時顯示恢復操作提示，輸入後即時隱藏。
+- [ ] Screen 1.5／Screen 2.5 移除「右側」方位文案。
+- [ ] Task B 倒數歸零且答案空白時，Webhook 的 task_b_answer 使用 [逾時未作答]，blind trust 必須為 false。
+- [ ] Webhook 失敗仍進入 Screen 4，並顯示網路傳輸異常提示；確認後測 Google Forms URL。
+- [ ] 完成型別檢查、建置、payload 靜態核對與視覺驗證。
+
