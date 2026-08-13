@@ -136,3 +136,21 @@
 - [ ] Webhook 失敗仍進入 Screen 4，並顯示網路傳輸異常提示；確認後測 Google Forms URL。
 - [ ] 完成型別檢查、建置、payload 靜態核對與視覺驗證。
 
+
+## Frontend Design：介面設計審查
+
+- [x] 檢視入口、前測、Task A、Task B、壓力板與完成頁的視覺層級。
+- [x] 檢查窄視窗／行動裝置的版面、文案與操作可理解性。
+- [x] 檢查 disabled、loading、error、Modal 與倒數警示的互動回饋。
+- [x] 依研究效度與受試者使用順暢度整理修改優先級；本輪先評估，不修改程式碼。
+
+
+## Iteration 19：Responsive Task UI Pass
+
+- [ ] 建立統一 Status Message 元件，覆蓋空白答案、Saving data 與 Webhook 失敗狀態。
+- [ ] 優化 Screen 0 行動版首屏，濃縮研究側欄並提前主要 CTA。
+- [ ] 將 TaskScreen 行動版 Aside 改為頂部 sticky 狀態列，桌面版維持側欄。
+- [ ] 移除受試者不需要的系統識別與多餘英文 utility labels。
+- [ ] 補強按鈕、來源驗證按鈕與 Textarea 的 focus ring、disabled cursor 與對比。
+- [ ] 完成桌面／375px 手機視覺驗證、型別檢查與生產建置。
+

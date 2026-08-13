@@ -63,6 +63,9 @@ body { @apply bg-background text-foreground; margin: 0; min-width: 320px; font-f
 button, textarea { font-family: inherit; }
 button { transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 180ms ease, border-color 180ms ease, color 180ms ease; }
 button:active { transform: scale(0.97); }
+button:disabled { cursor: not-allowed; opacity: 0.55; }
+button:focus-visible, textarea:focus-visible, a:focus-visible { outline: 2px solid #e56b5d; outline-offset: 3px; }
+textarea:disabled { cursor: not-allowed; opacity: 0.65; }
 ::selection { background: #e56b5d; color: #fff; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: 0.01ms !important; } }
 
