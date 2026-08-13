@@ -178,3 +178,18 @@
 - [x] 平衡桌面 Sticky Aside 的階段、計時器與成績壓力板垂直間距。
 - [x] 驗證桌面與行動版版面、sticky 行為與建置結果。
 
+
+## Product Design Harness：Iteration 22 整體流程審查
+
+- [ ] 核對入口、前測、暖身、雙任務、計時收卷、Webhook 與後測交接。
+- [ ] 評估 User Flow、Evidence Flow、Business Flow 與交叉風險。
+- [ ] 整理最弱流程、Gate 判定與單一最小 proof step；本輪不修改產品程式碼。
+
+
+## Iteration 23：RWD 題目卡片去重
+
+- [x] 盤點並移除 TaskScreen 題目卡片的重複渲染來源。
+- [x] 確保 Task A／Task B 在桌面與手機都只有一個題目區塊，且位於 AI 區塊上方。
+- [x] 驗證 375px 與桌面版間距、順序與顯示結果。
+- [x] 完成型別檢查、建置並保存修正版。
+
