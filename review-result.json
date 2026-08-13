@@ -1,0 +1,106 @@
+{
+  "schema_version": "2.1",
+  "session_config": {
+    "working_language": "zh-TW",
+    "canonical_identifiers": "en",
+    "fallback_language": "en"
+  },
+  "review_id": "trust-lab-flow-review-2026-08-13",
+  "product_direction": "確認 Trust Lab 從入口、前測、Task A、Task B 到完成提交的整體受試者流程是否順暢，並判斷是否足以支援 Automation Bias 的最小驗證。",
+  "mode": "standard_gate",
+  "stage": "prototype",
+  "actor_boundary": {
+    "target_population": ["未提供個人資料的大學生受試者", "需要在桌面瀏覽器完成短時間學術作答的人員"],
+    "operator": "參與研究的受試者",
+    "beneficiary": "研究主持人與資料分析者，取得可用於 Automation Bias 分析的行為資料",
+    "machine_actor": "模擬研究助理 AI、前端倒數與自動收卷邏輯、Webhook 傳送流程",
+    "affected_people": ["受試者，承擔時間壓力、查證成本與操作紀錄風險", "研究團隊，承擔資料有效性與研究盲性風險"],
+    "excluded_groups": ["需要行動裝置完成任務但尚未被充分驗證的受試者", "使用輔助技術或無法在三分鐘內閱讀大量文字的受試者"]
+  },
+  "product_organization": {
+    "organization": "Trust Lab 研究團隊",
+    "project_owner": "研究主持人／Trust Lab 專案負責人（姓名尚未提供）",
+    "issuer": "Trust Lab 研究團隊，發布研究說明、任務內容與受試者完成憑證"
+  },
+  "stakeholder_effects": [
+    {"stakeholder": "受試者", "effect": "需要理解前測、暖身、限時正式任務、查證來源與自動收卷的關係，並承擔時間壓力。"},
+    {"stakeholder": "研究主持人", "effect": "需要獲得盲性未被破壞且欄位與行為相符的資料。"},
+    {"stakeholder": "資料分析者", "effect": "需要能依任務、時間與查證行為重建受試者決策過程。"},
+    {"stakeholder": "專案操作人員", "effect": "需要處理 Webhook 失敗、受試者中斷與疑似資料遺失的回復情境。"}
+  ],
+  "human_judgment_boundary": {
+    "human_owned_decisions": ["研究主持人決定任務文案、壓力設計與資料欄位是否符合研究倫理與研究問題", "研究主持人決定何時可把原型推進至正式受試者收案"],
+    "machine_supported_inputs": ["AI 使用、來源查證、Modal 停留秒數、貼上、分頁切換、答案內容、倒數剩餘秒數與 Webhook 送出結果"],
+    "not_mechanized": ["不能由系統自行判定受試者是否真正理解研究說明", "不能由盲從判定欄位單獨推論受試者的心理動機"],
+    "approval_gates": [
+      {"gate_id": "GATE-01", "accountable_owner": "研究主持人／Trust Lab 專案負責人（姓名尚未提供）", "condition": "確認知情說明、資料蒐集與後測問卷連結符合研究倫理與受試者招募規範。"},
+      {"gate_id": "GATE-02", "accountable_owner": "研究主持人／Trust Lab 專案負責人（姓名尚未提供）", "condition": "完成 3–5 位內部測試者的完整流程與邊界情境走查，確認資料與行為一致後才進行正式收案。"}
+    ]
+  },
+  "unresolved_assumptions": [
+    "受試者能在沒有研究人員口頭補充的情況下理解 Screen 0、前測、暖身與正式測驗的階段關係。",
+    "受試者知道 Task A 與 Task B 都可以直接輸入答案，不必先點擊 AI 搜尋。",
+    "倒數歸零、Modal 開啟、Webhook 延遲或網路失敗時，受試者仍能明確知道任務是否已完成。",
+    "Make.com Webhook 的實際回應時間與失敗行為不會造成資料重複、資料遺失或錯誤完成狀態。",
+    "桌面版視覺與 sticky sidebar 在不同瀏覽器、視窗尺寸與行動裝置上都不會遮擋作答區。"
+  ],
+  "combined_verdict": "verify",
+  "weakest_flow": "evidence",
+  "strongest_signal": "程式碼已形成清楚的線性 Screen 0 → 1 → 1.5 → 2 → 2.5 → 3 → 4 路徑，Task B 也有明確的三分鐘倒數、提交 loading 與完成頁。",
+  "riskiest_claim": "目前流程已足夠順暢，受試者不會在 AI 回覆、來源查證、倒數自動收卷或提交等待之間失去對狀態的理解。",
+  "main_uncertainty": "目前證據主要來自程式碼檢查與入口預覽，尚未有真實受試者完成完整流程，也尚未驗證最後 15 秒、Modal 開啟時倒數歸零及 Webhook 失敗等邊界狀況。",
+  "confidence_level": "medium",
+  "evidence_tier": "t1",
+  "main_trade_off": "壓力板、三分鐘倒數與錯誤答案刻意提升 Automation Bias 的可觀察性，但也增加理解負荷、焦慮與流程中斷的風險。",
+  "human_owned_decision": "risk",
+  "human_decision_record_id": "HDR-TRUSTLAB-2026-08-13-01",
+  "evidence_receipt_ids": ["source-home-ts", "preview-root-d68b0666", "build-check-pnpm-2026-08-13", "product-brief-trust-lab"],
+  "reviews": {
+    "user": {
+      "verdict": "verify",
+      "evidence_tier": "t1",
+      "strongest_signal": "入口、前測、兩個前導畫面、Task A、Task B 與完成頁均有明確按鈕及單一路徑轉場。",
+      "weakest_assumption": "受試者能即時理解 AI 回答逐字出現、來源查證按鈕延後出現、倒數自動收卷與 Saving data loading 之間的狀態。",
+      "missing_evidence": "尚無 3–5 位內部測試者的操作錄影、任務完成率、卡住點、錯誤恢復時間與不同螢幕尺寸結果。",
+      "disconfirming_evidence": "入口預覽的視覺層級清楚，但完整流程尚未經過真實受試者走查；因此不能把單一路徑的程式結構等同於低認知負荷。",
+      "stop_condition": "若任一內部測試者在不口頭提示下無法完成前測、Task A 或 Task B，或在倒數歸零與提交等待時無法判斷完成狀態，先停止正式收案並修正流程說明。"
+    },
+    "evidence": {
+      "verdict": "verify",
+      "evidence_tier": "t1",
+      "strongest_signal": "payload 包含任務級 AI 使用、查證、查證停留秒數、分頁切換、貼上、決策時間、答案與 Task B 剩餘秒數，且 Modal duration 已由時間差計算。",
+      "weakest_assumption": "欄位值能完整代表受試者實際行為，尤其是答案是否由 AI 輸出帶入、時間歸屬與 Webhook 送出結果。",
+      "missing_evidence": "尚未取得實際 Webhook 接收紀錄、網路失敗／延遲下的 payload 對照、Modal 與 timer 同時發生時的事件序列，以及跨瀏覽器資料一致性。",
+      "disconfirming_evidence": "程式碼中 Task A 的 ready 條件允許 AI typed 完整即進入下一題，但 task_a_answer 仍可能是空字串；這可能使『AI 使用但未手動作答』與『完成 Task A』的研究解讀產生歧義。",
+      "stop_condition": "若實測 payload 與操作紀錄無法一一對應，或 Webhook 失敗時仍被視為成功完成但研究端沒有可追查 receipt，先停止正式資料收集。"
+    },
+    "business": {
+      "verdict": "verify",
+      "evidence_tier": "t1",
+      "strongest_signal": "完成頁提供 Session ID，且前端設計已保留 1.5 秒 loading 與錯誤容錯，具備研究現場的基本完成回復概念。",
+      "weakest_assumption": "研究團隊已有明確的資料管理責任人、Webhook 監控方式、受試者中斷處理與報酬／後測問卷兌付流程。",
+      "missing_evidence": "尚未提供正式研究組織、主持人姓名、資料保存期限、Webhook 操作人、失敗重送策略與後測問卷正式連結。",
+      "disconfirming_evidence": "後測問卷目前 href 為 # 且 click 被 preventDefault；受試者完成後沒有真正的下一步，這會直接中斷研究兌付或後測流程。",
+      "stop_condition": "若正式收案前仍沒有可用的後測問卷連結、資料異常處理人與 Webhook 失敗追蹤機制，先停止正式收案。"
+    }
+  },
+  "next_smallest_action": "執行一次有明確腳本的 3–5 人內部可用性與邊界情境走查：完成全流程、Task A 不用 AI、Task B 使用 AI、最後 10 秒開啟來源 Modal、等待 Webhook 失敗與測試行動版寬度；同步保存螢幕錄影、事件序列與實際 payload。",
+  "execution_boundary": {
+    "may_do": ["只可進行內部測試與觀察，不可據此直接開始正式受試者收案", "可建立測試腳本、payload 對照表與問題紀錄表", "可檢查不同瀏覽器與視窗尺寸下的流程可完成性"],
+    "must_not_do": ["不可把目前的入口截圖或程式碼檢查宣稱為真實受試者驗證", "不可在未確認後測問卷與資料責任人前正式發布研究流程", "不可先修改大量 UI 或實驗邏輯來掩蓋尚未觀察的流程問題"],
+    "must_ask": ["請研究主持人提供正式組織名稱、負責人姓名與研究資料責任人", "請確認正式後測問卷 URL 與 Session ID 兌付流程", "請確認是否要把 Task A『AI 直接完成但未輸入文字』視為有效作答或需重新定義"]
+  },
+  "human_approval_gates": [
+    {"gate_id": "GATE-01", "accountable_owner": "研究主持人／Trust Lab 專案負責人（姓名尚未提供）", "condition": "核准知情說明、資料蒐集範圍、後測與報酬流程。"},
+    {"gate_id": "GATE-02", "accountable_owner": "研究主持人／Trust Lab 專案負責人（姓名尚未提供）", "condition": "核准內部走查結果與正式收案的停止條件。"}
+  ],
+  "high_risk_actions": [],
+  "stop_conditions": [
+    "內部測試者無法在無口頭提示下完成完整流程。",
+    "倒數歸零、Modal 開啟或 Saving data 時，受試者無法判斷是否已提交。",
+    "payload 與可觀察操作行為無法一致重建。",
+    "Webhook 失敗、重複提交或後測問卷未連結時，研究團隊沒有可操作的回復方案。"
+  ],
+  "context_pack_required": false,
+  "proof_step": "以 3–5 位內部測試者執行完整流程與指定邊界情境，記錄每個 Screen 的完成時間、口頭困惑、回復方式、事件序列與實際 Webhook payload；只有在所有人都能完成且資料對照無矛盾後，才重新審查是否可進入正式收案。"
+}

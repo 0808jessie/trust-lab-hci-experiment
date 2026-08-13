@@ -104,3 +104,18 @@
 - [ ] 執行型別檢查、建置、payload 靜態驗收、預覽並儲存 checkpoint。
 
 - [x] Iteration 16：Modal 開啟時記錄 startTime，關閉時以 (endTime - startTime) / 1000 計算並四捨五入至 0.1 秒；Task A/B duration payload 已改為實際秒數。已通過 pnpm check、pnpm build 與程式碼靜態核對。
+
+## Product Design Harness 流程審查
+
+- [x] 走查 Screen 0 → Screen 1 → Screen 1.5 → Task A → Screen 2.5 → Task B → Completion 的完整受試者流程。。
+- [x] 檢查流程理解、操作恢復、計時與提交的摩擦點，以及對研究效度的潛在影響。
+- [x] 整理最弱流程與優先修正建議；本輪先評估，不直接修改程式碼。
+
+## Iteration 17：流程邊界風險修正
+
+- [x] 隱藏 Screen 1 的 score／assignment 顯示，維持前測盲性。
+- [x] Task A／Task B 必須有非空白文字答案後才能前進或送出。
+- [x] Task B 倒數歸零時，先關閉所有 Modal，再擷取答案並強制送出 Webhook。
+- [x] Screen 4 串接後測問卷 URL，使用新分頁開啟。
+- [x] 完成型別檢查、建置與邊界情境驗證。
+
