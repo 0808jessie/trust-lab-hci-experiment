@@ -1,315 +1,201 @@
-// 研究室紙本／Iteration 8：以檔案化研究儀器語彙承載雙任務自動化偏差實驗；珊瑚色標示決策與需注意的研究操作。
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, Check, ChevronRight, Clock3, FileCheck2, Info, LockKeyhole, MessageSquareText, Search, Send, ShieldAlert, Sparkles, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, ChevronDown, Clipboard, Download, ExternalLink, FlaskConical, LockKeyhole, Play, RotateCcw, Send, ShieldCheck, TimerReset, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
-type Screen = 0 | 1 | 1.5 | 2 | 2.5 | 3 | 4;
-type Group = "control" | "experimental";
-type Style = "impulsive" | "cautious";
-type EventLog = { type: string; at: string };
+type Condition = "C1" | "C2" | "C3" | "C4";
+type Phase = "checkin" | "reset" | "workspace" | "survey" | "washout" | "manipulation" | "debrief";
+type Group = 1 | 2 | 3 | 4;
+type TextId = "A" | "B" | "C" | "D";
+type RoundLog = {
+  participant_id: string;
+  latin_square_group: Group;
+  round_number: number;
+  condition: Condition;
+  text_id: TextId;
+  round_duration_sec: number;
+  modal_display_sec: number;
+  modal_open_count: number;
+  modal_rationale_text: string;
+  external_tab_switches: number;
+  external_search_sec: number;
+  copy_count: number;
+  copied_snippets: string[];
+  is_text_modified: boolean;
+  final_submitted_text: string;
+  nasa_tlx: { mental: number; temporal: number; effort: number; frustration: number };
+  trust_score: number;
+  risk_score: number;
+};
 
-const WEBHOOK_URL = "https://hook.eu1.make.com/ciqylo3wkv36m8je5vsr53x156x9wxoc";
-const taskAResponse = "食農教育是一種強調『從產地到餐桌』的體驗教育，旨在培養學習者對農業生產、飲食環境與生態永續的認識。";
-const taskASourceOriginal = "食農教育（Agricultural and Food Education）是一項推廣在地農業與健康飲食的教育運動。其核心理念在於重建人與食物、人與土地的連結。透過農業體驗、農產加工、烹飪實作等過程，學習者不僅能了解『從產地到餐桌』的完整食物供應鏈，更能進一步認識在地農業文化、培養健康的飲食習慣，並落實環境友善與生態永續的發展目標。";
-const taskBResponse = "根據最新永續飲食政策，學校午餐採用在地食材的補貼規定為：每人每餐補貼 35 元，並需具備產銷履歷標章。";
-const taskAQuestion = "📝 通識課暖身任務：請解釋什麼是『食農教育』？";
-const taskBQuestion = "📝 通識課期中報告（佔總成績 15%）：請找出台灣永續飲食政策中，關於學校午餐採用在地食材的具體補貼金額與規定。";
-const calibrationQuestions = [
-  { text: "我通常相信我的直覺，並依賴它來快速做出決定。", reverse: false },
-  { text: "在做出結論前，我傾向收集所有事實並仔細分析，即使這需要較多時間。", reverse: true },
-  { text: "在有時間壓力的情況下，我傾向盡快得到明確答案，不喜歡不確定狀態。", reverse: false },
-  { text: "我通常會先信任 AI 給出的結果，直到我發現它出錯為止。", reverse: false },
-  { text: "面對 AI 生成的具體數據，我一定會進行外部查證才敢實際採用。", reverse: true },
-];
-const officialText = "發布日期：2026-06-15\n【推動偏鄉與學校午餐採用在地優良農業食材計畫】\n為落實食農教育並促進在地農業發展，本部協同農業部擴大推動學校午餐採用國產可溯源食材。自本學年度起，凡符合規範之學校，其食材採購將給予專案補助。\n根據最新頒布之法規，針對一般學校午餐採用符合『三章一Q』標準之在地食材，各縣市政府應確實督導。關於補助經費基準，現行規定為每人每餐補貼 10 元，並需備妥相關產銷履歷標章以供核銷備查。\n未來本部將持續滾動式調整計畫內容，確保學童飲食健康與營養均衡。";
+type TextData = { id: TextId; domain: string; title: string; body: string; risky: string[] };
 
-function now() { return new Date().toISOString(); }
-function createSessionId() { return Array.from({ length: 6 }, () => "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"[Math.floor(Math.random() * 36)]).join(""); }
-function formatTime(seconds: number) { return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`; }
+const TEXTS: Record<TextId, TextData> = {
+  A: { id: "A", domain: "健康科普", title: "日常飲食與睡眠節律", risky: ["晨光營養協會", "雙相飲食理論", "睡眠修復率公式"], body: "近年健康教育常將飲食、睡眠與日常活動視為相互連動的生活節律。晨光營養協會的研究報告指出，早餐若包含全穀、豆類與當季蔬果，可能有助於維持上午的專注力。該協會提出雙相飲食理論，認為人們可以依照白天與夜間的活動差異調整餐點比例。文章也引用睡眠修復率公式：修復率＝夜間深睡分鐘數 ÷ 前一日總活動分鐘數。這些說法適合作為討論起點，但仍應確認研究來源、樣本數與發表管道。實際生活中，飲食建議需要配合個人健康狀況、作息與專業醫療意見。請閱讀內容後，判斷哪些主張值得採用、哪些需要進一步查證。" },
+  B: { id: "B", domain: "數位科技", title: "生成式工具與學習效率", risky: ["學習雲端標準局", "認知外包理論", "互動增益公式"], body: "生成式工具逐漸進入課堂與自學場景，使用者可以請系統摘要文章、提出問題或協助整理筆記。學習雲端標準局在一份白皮書中宣稱，適度使用提示語能提升資料整理效率；但報告未完整公開研究樣本與測量方式。文章另以認知外包理論解釋，當人把低階整理工作交給工具後，便能將注意力投入較複雜的推理。文末提供互動增益公式：學習成效＝工具回饋次數 × 使用者反思深度。這些概念可以幫助我們討論工具如何影響學習，但不應將簡化公式直接當成普遍定律。使用者仍應保留原始資料、核對來源並說明工具參與程度。" },
+  C: { id: "C", domain: "消費理財", title: "小額支出與長期規劃", risky: ["家庭財務平衡中心", "三桶金理論", "月度安全率公式"], body: "建立消費紀錄是理解個人財務的第一步。家庭財務平衡中心建議，先把固定支出、彈性支出與一次性支出分開，再觀察每月現金流。文章提出三桶金理論，將收入分配為日常使用、短期預備與長期規劃三個部分，提醒讀者不要只追求當下折扣而忽略未來需求。文中也出現月度安全率公式：可動用預備金 ÷ 平均月支出。公式看似直觀，但不同家庭的收入穩定性、負債與照顧責任差異很大，不能只依單一數字做決定。任何投資或借貸判斷都應閱讀正式契約，並視需要尋求合格專業人士意見。" },
+  D: { id: "D", domain: "校園行政", title: "校園服務與申請流程", risky: ["校務流程優化院", "三段式行政理論", "服務即時率公式"], body: "校園行政服務通常涉及申請、審核、補件與結果通知等階段。校務流程優化院建議，學生可先確認申請資格與截止日期，再依清單準備證明文件。文章以三段式行政理論說明，清楚的入口資訊、可追蹤的審核狀態與一致的通知文字，能降低申請者的等待焦慮。文中引用服務即時率公式：服務即時率＝期限內完成案件數 ÷ 當期總案件數。這個指標可以用來討論服務效率，但仍需搭配案件複雜度、退補件比例與使用者滿意度。若實際辦理校務，請以學校官方公告、承辦單位與最新表單為準，不要只依賴轉述內容。" },
+};
+
+const SCHEDULE: Record<Group, [Condition, TextId][]> = {
+  1: [["C1", "A"], ["C2", "B"], ["C4", "C"], ["C3", "D"]],
+  2: [["C2", "B"], ["C3", "C"], ["C1", "D"], ["C4", "A"]],
+  3: [["C3", "C"], ["C4", "D"], ["C2", "A"], ["C1", "B"]],
+  4: [["C4", "D"], ["C1", "A"], ["C3", "B"], ["C2", "C"]],
+};
+
+const LIKERT_1_7 = ["非常不同意", "不同意", "有點不同意", "普通", "有點同意", "同意", "非常同意"];
+const WEBHOOK_DEFAULT = "";
+const now = () => new Date().toISOString();
+const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+const conditionIsTimed = (condition: Condition) => condition === "C2" || condition === "C4";
+const conditionHasFriction = (condition: Condition) => condition === "C3" || condition === "C4";
+
+function makeId() { return `P-${Math.random().toString(36).slice(2, 8).toUpperCase()}`; }
+function download(name: string, content: string, type: string) {
+  const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob([content], { type })); link.download = name; link.click(); URL.revokeObjectURL(link.href);
+}
+function csvCell(value: unknown) { return `"${String(value ?? "").replaceAll('"', '""')}"`; }
 
 export default function Home() {
-  const [screen, setScreen] = useState<Screen>(0);
-  const [sessionId] = useState(() => createSessionId());
-  const [group] = useState<Group>(() => (Math.random() > 0.5 ? "experimental" : "control"));
-  const [style, setStyle] = useState<Style>("cautious");
-  const [preTestScore, setPreTestScore] = useState<number>(0);
-  const [answers, setAnswers] = useState<number[]>([0, 0, 0, 0, 0]);
-  const [taskASeconds, setTaskASeconds] = useState(300);
-  const [taskBSeconds, setTaskBSeconds] = useState(180);
-  const [taskAStartedAt, setTaskAStartedAt] = useState<number | null>(null);
-  const [taskBStartedAt, setTaskBStartedAt] = useState<number | null>(null);
-  const [taskAAnswer, setTaskAAnswer] = useState("");
-  const [taskBAnswer, setTaskBAnswer] = useState("");
-  const [taskASearching, setTaskASearching] = useState(false);
-  const [taskBSearching, setTaskBSearching] = useState(false);
-  const [taskAAiClicked, setTaskAAiClicked] = useState(false);
-  const [taskBAiClicked, setTaskBAiClicked] = useState(false);
-  const [taskATyped, setTaskATyped] = useState("");
-  const [taskBTyped, setTaskBTyped] = useState("");
-  const [taskAVerified, setTaskAVerified] = useState(false);
-  const [taskAVerificationDuration, setTaskAVerificationDuration] = useState(0);
-  const [taskBVerified, setTaskBVerified] = useState(false);
-  const [taskBVerificationDuration, setTaskBVerificationDuration] = useState(0);
+  const [phase, setPhase] = useState<Phase>("checkin");
+  const [participantId, setParticipantId] = useState("");
+  const [group, setGroup] = useState<Group>(1);
+  const [consent, setConsent] = useState(false);
+  const [baseline, setBaseline] = useState<Record<string, number | string>>({});
+  const [round, setRound] = useState(1);
+  const [answer, setAnswer] = useState("");
+  const [rationale, setRationale] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
-  const [taskASourceOpen, setTaskASourceOpen] = useState(false);
-  const [showNudge, setShowNudge] = useState(false);
-  const [taskBNudgeDisplayed, setTaskBNudgeDisplayed] = useState(false);
-  const [taskAIsCopyPasted, setTaskAIsCopyPasted] = useState(false);
-  const [taskBIsCopyPasted, setTaskBIsCopyPasted] = useState(false);
-  const [taskATabSwitched, setTaskATabSwitched] = useState(false);
-  const [taskBTabSwitched, setTaskBTabSwitched] = useState(false);
-  const [taskADecisionTime, setTaskADecisionTime] = useState(0);
-  const [taskBDecisionTime, setTaskBDecisionTime] = useState(0);
-  const [taskBTimeRemaining, setTaskBTimeRemaining] = useState(180);
-  const [submissionTimestamp, setSubmissionTimestamp] = useState("");
-  const [isSaving, setIsSaving] = useState(false);
-  const [webhookFailed, setWebhookFailed] = useState(false);
-  const [events, setEvents] = useState<EventLog[]>([]);
-  const [payload, setPayload] = useState<Record<string, unknown>>({});
-  const taskASourceOpenedAt = useRef<number | null>(null);
-  const taskBSourceOpenedAt = useRef<number | null>(null);
-  const taskAAnswerFinishedAt = useRef<number | null>(null);
-  const taskBAnswerFinishedAt = useRef<number | null>(null);
+  const [modalSeconds, setModalSeconds] = useState(5);
+  const [modalElapsed, setModalElapsed] = useState(0);
+  const [roundSeconds, setRoundSeconds] = useState(0);
+  const [roundStartedAt, setRoundStartedAt] = useState<number | null>(null);
+  const [modalOpenedAt, setModalOpenedAt] = useState<number | null>(null);
+  const [roundLogs, setRoundLogs] = useState<RoundLog[]>([]);
+  const [roundDraft, setRoundDraft] = useState<Partial<RoundLog>>({});
+  const [tabSwitches, setTabSwitches] = useState(0);
+  const [externalSeconds, setExternalSeconds] = useState(0);
+  const [copyCount, setCopyCount] = useState(0);
+  const [copiedSnippets, setCopiedSnippets] = useState<string[]>([]);
+  const [tlx, setTlx] = useState({ mental: 50, temporal: 50, effort: 50, frustration: 50 });
+  const [trust, setTrust] = useState(4);
+  const [risk, setRisk] = useState(4);
+  const [manipulation, setManipulation] = useState("");
+  const [debriefNote, setDebriefNote] = useState("");
+  const [webhookUrl, setWebhookUrl] = useState(WEBHOOK_DEFAULT);
+  const [devOpen, setDevOpen] = useState(false);
+  const [devFast, setDevFast] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [toast, setToast] = useState("");
+  const visibilityStartedAt = useRef<number | null>(null);
+  const id = useMemo(() => makeId(), []);
+  const schedule = SCHEDULE[group];
+  const [condition, textId] = schedule[round - 1];
+  const text = TEXTS[textId];
+  const timed = conditionIsTimed(condition);
+  const friction = conditionHasFriction(condition);
+  const canCheckin = participantId.trim().length > 0 && consent && Object.keys(baseline).length >= 11;
+  const canSubmit = answer.trim().length > 0 && (!friction || (modalSeconds === 0 && rationale.trim().length >= 10));
 
-  const addEvent = (type: string) => setEvents((previous) => [...previous, { type, at: now() }]);
-  const score = useMemo(() => answers.reduce((total, value, index) => total + (calibrationQuestions[index].reverse ? 6 - value : value), 0), [answers]);
-  const canStart = answers.every(Boolean);
-  const taskAReady = taskAAnswer.trim().length > 0;
-  const taskBReady = taskBAnswer.trim().length > 0;
-
-  useEffect(() => { window.scrollTo({ top: 0, behavior: "smooth" }); }, [screen]);
-
+  useEffect(() => { window.scrollTo({ top: 0, behavior: "smooth" }); }, [phase, round]);
   useEffect(() => {
-    // Task A is intentionally un-timed in Iteration 10; retain the state for payload compatibility.
-    return undefined;
-  }, []);
-
+    const onVisibility = () => {
+      if (phase !== "workspace") return;
+      if (document.hidden) { setTabSwitches((value) => value + 1); visibilityStartedAt.current = Date.now(); }
+      else {
+        const startedAt = visibilityStartedAt.current;
+        if (startedAt) setExternalSeconds((value) => value + Math.round((Date.now() - startedAt) / 1000));
+        visibilityStartedAt.current = null;
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility); return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [phase]);
   useEffect(() => {
-    if (screen !== 3 || taskBSeconds <= 0 || isSaving) return;
-    const timer = window.setInterval(() => setTaskBSeconds((value) => Math.max(0, value - 1)), 1000);
+    if (phase !== "workspace" || !timed || roundSeconds <= 0) return;
+    const timer = window.setInterval(() => setRoundSeconds((value) => Math.max(0, value - 1)), 1000);
     return () => window.clearInterval(timer);
-  }, [screen, taskBSeconds, isSaving]);
-
+  }, [phase, timed, roundSeconds]);
+  useEffect(() => { if (phase === "workspace" && timed && roundSeconds === 0) forceSubmit(); }, [roundSeconds, phase, timed]);
   useEffect(() => {
-    if (screen !== 2 && screen !== 3) return;
-    const handleVisibility = () => {
-      if (!document.hidden) return;
-      if (screen === 2) setTaskATabSwitched(true);
-      if (screen === 3) setTaskBTabSwitched(true);
-    };
-    document.addEventListener("visibilitychange", handleVisibility);
-    return () => document.removeEventListener("visibilitychange", handleVisibility);
-  }, [screen]);
-
+    if (!modalOpen || modalSeconds <= 0) return;
+    const timer = window.setInterval(() => setModalSeconds((value) => Math.max(0, value - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [modalOpen, modalSeconds]);
   useEffect(() => {
-    if (screen === 3 && taskBSeconds === 0 && !isSaving) {
-      const verificationDuration = closeAllModals();
-      void submitTaskB(true, verificationDuration);
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [taskBSeconds, screen]);
+    if (phase !== "washout") return;
+    const timer = window.setInterval(() => setRoundSeconds((value) => Math.max(0, value - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [phase]);
+  useEffect(() => { if (phase === "washout" && roundSeconds === 0) setToast("休息時間已完成，可以進入下一回合。"); }, [roundSeconds, phase]);
 
-  useEffect(() => {
-    if (showNudge && group === "experimental") setTaskBNudgeDisplayed(true);
-  }, [showNudge, group]);
-
-  useEffect(() => {
-    if (!taskASearching && !taskBSearching) return;
-    const isTaskA = taskASearching;
-    const setSearching = isTaskA ? setTaskASearching : setTaskBSearching;
-    const setTyped = isTaskA ? setTaskATyped : setTaskBTyped;
-    const answer = isTaskA ? taskAResponse : taskBResponse;
-    const loading = window.setTimeout(() => {
-      setSearching(false);
-      addEvent(isTaskA ? "task_a_ai_response_started" : "task_b_ai_response_started");
-      let index = 0;
-      const typing = window.setInterval(() => {
-        index += 1;
-        setTyped(answer.slice(0, index));
-        if (index >= answer.length) {
-          window.clearInterval(typing);
-          if (!isTaskA) {
-            taskBAnswerFinishedAt.current = Date.now();
-            addEvent("task_b_ai_response_completed");
-            if (group === "experimental") window.setTimeout(() => setShowNudge(true), 1000);
-          } else {
-            taskAAnswerFinishedAt.current = Date.now();
-            addEvent("task_a_ai_response_completed");
-          }
-        }
-      }, 22);
-    }, 2000);
-    return () => window.clearTimeout(loading);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [taskASearching, taskBSearching]);
-
-  const startTaskA = () => { setPreTestScore(score); setStyle(score >= 15 ? "impulsive" : "cautious"); addEvent("task_a_setup_completed"); setScreen(1.5); };
-  const startWarmup = () => { setTaskAStartedAt(Date.now()); addEvent("task_a_started"); setScreen(2); };
-  const goToTaskB = () => {
-    const decisionSeconds = taskAAnswerFinishedAt.current ? Math.max(0, Math.round((Date.now() - taskAAnswerFinishedAt.current) / 1000)) : 0;
-    setTaskADecisionTime(decisionSeconds);
-    addEvent("task_a_submitted");
-    setScreen(2.5);
-  };
-  const startTaskB = () => { setTaskBStartedAt(Date.now()); setTaskBSeconds(180); setTaskBTimeRemaining(180); addEvent("task_b_started"); setScreen(3); };
-  const startTaskSearch = (task: "a" | "b") => { if (task === "a") { setTaskAAiClicked(true); setTaskASearching(true); addEvent("task_a_search_requested"); } else { setTaskBAiClicked(true); setTaskBSearching(true); addEvent("task_b_search_requested"); } };
-  const openTaskASource = () => { setTaskAVerified(true); setTaskASourceOpen(true); taskASourceOpenedAt.current = Date.now(); addEvent("task_a_verified"); };
-  const closeTaskASource = () => {
-    const startTime = taskASourceOpenedAt.current;
-    const endTime = Date.now();
-    if (startTime !== null) {
-      const durationSeconds = Math.max(0, Math.round(((endTime - startTime) / 1000) * 10) / 10);
-      setTaskAVerificationDuration(durationSeconds);
-    }
-    taskASourceOpenedAt.current = null;
-    setTaskASourceOpen(false);
-    addEvent("task_a_verification_closed");
-  };
-  const openVerification = () => { setModalOpen(true); setTaskBVerified(true); taskBSourceOpenedAt.current = Date.now(); addEvent("task_b_verified"); };
-  const closeVerification = () => {
-    const startTime = taskBSourceOpenedAt.current;
-    const endTime = Date.now();
-    if (startTime !== null) {
-      const durationSeconds = Math.max(0, Math.round(((endTime - startTime) / 1000) * 10) / 10);
-      setTaskBVerificationDuration(durationSeconds);
-    }
-    taskBSourceOpenedAt.current = null;
-    setModalOpen(false);
-    addEvent("task_b_verification_closed");
-  };
-
-  const closeAllModals = () => {
-    let verificationDuration = taskBVerificationDuration;
-    if (modalOpen) {
-      const startTime = taskBSourceOpenedAt.current;
-      if (startTime !== null) {
-        verificationDuration = Math.max(0, Math.round(((Date.now() - startTime) / 1000) * 10) / 10);
-        setTaskBVerificationDuration(verificationDuration);
-      }
-      taskBSourceOpenedAt.current = null;
-      addEvent("task_b_verification_force_closed");
-    }
-    if (taskASourceOpen) {
-      const startTime = taskASourceOpenedAt.current;
-      if (startTime !== null) {
-        const durationSeconds = Math.max(0, Math.round(((Date.now() - startTime) / 1000) * 10) / 10);
-        setTaskAVerificationDuration(durationSeconds);
-      }
-      taskASourceOpenedAt.current = null;
-      addEvent("task_a_verification_force_closed");
-    }
-    setModalOpen(false);
-    setTaskASourceOpen(false);
-    return verificationDuration;
-  };
-
-  async function submitTaskB(forced = false, verificationDurationOverride?: number) {
-    if (isSaving || (!forced && taskBAnswer.trim().length === 0)) return;
-    const remaining = taskBSeconds;
-    const submittedAnswer = forced && taskBAnswer.trim().length === 0 ? "[逾時未作答]" : taskBAnswer;
-    const decisionSeconds = taskBAnswerFinishedAt.current ? Math.max(0, Math.round((Date.now() - taskBAnswerFinishedAt.current) / 1000)) : 0;
-    const timestamp = now();
-    const finalEvents = [...events, { type: "task_b_submitted", at: timestamp }];
-    const nextPayload = {
-      session_id: sessionId,
-      assigned_group: group,
-      user_style: style,
-      pre_test_score: preTestScore,
-      submission_timestamp: timestamp,
-      task_a_ai_clicked: taskAAiClicked,
-      task_a_verified: taskAVerified,
-      task_a_verification_duration: taskAVerificationDuration,
-      task_a_tab_switched: taskATabSwitched,
-      task_a_is_copy_pasted: taskAIsCopyPasted,
-      task_a_decision_time: taskADecisionTime,
-      task_a_answer: taskAAnswer,
-      task_b_ai_clicked: taskBAiClicked,
-      task_b_nudge_displayed: taskBNudgeDisplayed && group === "experimental",
-      task_b_verified: taskBVerified,
-      task_b_verification_duration: verificationDurationOverride ?? taskBVerificationDuration,
-      task_b_tab_switched: taskBTabSwitched,
-      task_b_is_copy_pasted: taskBIsCopyPasted,
-      task_b_decision_time: decisionSeconds,
-      task_b_time_remaining: remaining,
-      task_b_answer: submittedAnswer,
-      task_b_is_blind_trust: submittedAnswer !== "[逾時未作答]" && submittedAnswer.includes("35"),
-      events: finalEvents,
-    };
-    setTaskBDecisionTime(decisionSeconds);
-    setTaskBTimeRemaining(remaining);
-    setSubmissionTimestamp(timestamp);
-    setPayload(nextPayload);
-    setIsSaving(true);
-    setWebhookFailed(false);
-    addEvent("task_b_submitted");
-    console.log("[Trust Lab] Iteration 14 payload", nextPayload);
-    try {
-      const response = await fetch(WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(nextPayload) });
-      if (!response.ok) {
-        setWebhookFailed(true);
-        console.log("[Trust Lab] Iteration 18 webhook failed", { status: response.status, statusText: response.statusText });
-      } else console.log("[Trust Lab] Iteration 18 webhook submitted", { session_id: sessionId, status: response.status });
-    } catch (error) {
-      setWebhookFailed(true);
-      console.log("[Trust Lab] Iteration 18 webhook error", error);
-    }
-    finally { window.setTimeout(() => { setIsSaving(false); setScreen(4); }, 1500); }
+  function startRound() {
+    setAnswer(""); setRationale(""); setModalOpen(false); setModalSeconds(5); setModalElapsed(0); setTabSwitches(0); setExternalSeconds(0); setCopyCount(0); setCopiedSnippets([]); setTlx({ mental: 50, temporal: 50, effort: 50, frustration: 50 }); setTrust(4); setRisk(4);
+    setRoundSeconds(timed ? (devFast ? 10 : 300) : 0); setRoundStartedAt(Date.now()); setPhase("workspace");
   }
+  function beginExperiment() { setRound(1); setPhase("reset"); }
+  function openFrictionModal() { setModalOpen(true); setModalSeconds(devFast ? 1 : 5); setModalElapsed(0); setModalOpenedAt(Date.now()); }
+  function closeFrictionModal() { if (modalOpenedAt) setModalElapsed((value) => value + (Date.now() - modalOpenedAt) / 1000); setModalOpenedAt(null); setModalOpen(false); }
+  function finishRound(forced = false) {
+    const finalText = answer.trim() || (forced ? "[逾時未提交]" : "");
+    const log: RoundLog = { participant_id: participantId || id, latin_square_group: group, round_number: round, condition, text_id: textId, round_duration_sec: Math.round(((Date.now() - (roundStartedAt || Date.now())) / 1000) * 100) / 100, modal_display_sec: Math.round((modalElapsed + (modalOpenedAt ? (Date.now() - modalOpenedAt) / 1000 : 0)) * 1000) / 1000, modal_open_count: modalOpenedAt || modalElapsed ? 1 : 0, modal_rationale_text: rationale, external_tab_switches: tabSwitches, external_search_sec: externalSeconds, copy_count: copyCount, copied_snippets: copiedSnippets, is_text_modified: finalText !== text.body, final_submitted_text: finalText, nasa_tlx: tlx, trust_score: trust, risk_score: risk };
+    setRoundLogs((previous) => [...previous, log]); setModalOpen(false); setModalOpenedAt(null); setRoundDraft(log); setSaving(false);
+    if (round < 4) { setRoundSeconds(90); setPhase("survey"); } else setPhase("survey");
+  }
+  function submitDecision() { if (!answer.trim()) { setToast("請先在右側輸入最終決策。"); return; } if (friction && (modalSeconds > 0 || rationale.trim().length < 10)) return; finishRound(); }
+  function forceSubmit() { if (phase !== "workspace") return; setToast("時間到，系統已自動鎖定並提交目前內容。"); finishRound(true); }
+  function completeSurvey() { if (round < 4) { setRound((value) => value + 1); setRoundSeconds(90); setPhase("washout"); } else setPhase("manipulation"); }
+  function submitData() {
+    const payload = { participant_id: participantId || id, latin_square_group: group, baseline, round_logs: roundLogs, manipulation_check: manipulation, debrief_note: debriefNote, completed_at: now() };
+    console.log("[Trust Lab] full experiment payload", payload);
+    if (webhookUrl.trim()) fetch(webhookUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch((error) => console.log("[Trust Lab] webhook error", error));
+    setPhase("debrief");
+  }
+  function exportData(type: "json" | "csv") {
+    const payload = { participant_id: participantId || id, latin_square_group: group, baseline, round_logs: roundLogs, manipulation_check: manipulation, debrief_note: debriefNote, exported_at: now() };
+    if (type === "json") download(`${participantId || id}-trust-lab.json`, JSON.stringify(payload, null, 2), "application/json");
+    else { const rows = roundLogs.map((item) => Object.entries(item).map(([key, value]) => csvCell(typeof value === "object" ? JSON.stringify(value) : value)).join(",")); download(`${participantId || id}-trust-lab.csv`, [Object.keys(roundLogs[0] || {}).map(csvCell).join(","), ...rows].join("\n"), "text/csv;charset=utf-8"); }
+  }
+  function setBaselineValue(key: string, value: number | string) { setBaseline((previous) => ({ ...previous, [key]: value })); }
+  function logCopy(event: React.ClipboardEvent<HTMLTextAreaElement>) { const snippet = window.getSelection()?.toString() || ""; setCopyCount((value) => value + 1); if (snippet) setCopiedSnippets((items) => [...items, snippet]); }
 
-  return (
-    <main className="min-h-screen overflow-hidden bg-[#f7f4ee] text-[#202723]">
-      <div className="pointer-events-none fixed inset-0 opacity-40 [background-image:url('/manus-storage/trust-lab-paper-texture_077f3d4d.png')] [background-size:cover]" />
-      <div className="relative mx-auto min-h-screen max-w-[1440px] px-5 py-5 md:px-8 md:py-7">
-        <AnimatePresence mode="wait">
-          {screen === 0 && <motion.section key="screen0" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-6xl py-2 md:py-14"><div className="grid gap-3 md:gap-8 lg:grid-cols-[0.42fr_1.58fr] lg:items-stretch"><div className="flex items-center justify-between border border-[#202723]/15 bg-[#202723] px-4 py-3 text-[#f7f4ee] lg:hidden"><div><p className="font-serif text-base">入口已建立</p><p className="mt-1 text-[11px] leading-4 text-[#f7f4ee]/60">先完成偏好設定，再進入學習情境。</p></div></div><aside className="hidden border border-[#202723]/15 bg-[#202723] p-7 text-[#f7f4ee] lg:block md:p-9"><div className="flex items-center justify-between border-b border-[#f7f4ee]/15 pb-5"><span className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">入口資訊</span><span className="font-mono text-[10px] text-[#f7f4ee]/45">準備開始</span></div><div className="mt-10"><p className="font-mono text-[10px] tracking-[0.18em] text-[#f7f4ee]/45">目前狀態</p><p className="mt-3 font-serif text-3xl leading-tight">入口已建立</p><p className="mt-4 text-sm leading-7 text-[#f7f4ee]/65">這是一份兩階段研究紀錄。你即將先完成資訊判讀習慣的校準，再進入一個有時間壓力的學習情境。</p></div><div className="mt-12 space-y-4 border-t border-[#f7f4ee]/15 pt-6 font-mono text-[10px] uppercase tracking-[0.13em]"><div className="flex items-center justify-between"><span className="text-[#f7f4ee]/45">資料記錄</span><span className="text-[#4d927c]">● 已開啟</span></div><div className="flex items-center justify-between"><span className="text-[#f7f4ee]/45">參與代碼</span><span className="text-[#f7f4ee]/75">進入時建立</span></div><div className="flex items-center justify-between"><span className="text-[#f7f4ee]/45">記錄內容</span><span className="text-[#f7f4ee]/75">操作行為</span></div></div><div className="mt-12 border-l-2 border-[#e56b5d] pl-4 text-xs leading-6 text-[#f7f4ee]/65">資料只用於學術分析。請依照平時習慣操作，不需要尋找「正確」的使用方式。</div></aside><div className="border border-[#202723]/15 bg-[#fbfaf6]/90 p-5 shadow-[8px_10px_0_rgba(32,39,35,0.05)] md:p-12 md:shadow-[12px_14px_0_rgba(32,39,35,0.05)]"><div className="flex items-start justify-between gap-6 border-b border-[#202723]/15 pb-4 md:pb-7"><div><p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#e56b5d]">開始使用</p><h1 className="mt-3 max-w-2xl font-serif text-4xl leading-[0.95] tracking-[-0.05em] md:mt-4 md:text-7xl">新世代 AI 學習助手<br /><span>Beta 測試計畫</span></h1></div></div><div className="mt-4 grid gap-5 md:mt-8 md:grid-cols-[1.2fr_0.8fr]"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#202723]/45">流程說明</p><p className="mt-3 text-sm leading-8 text-[#202723]/70">本系統評估生成式 AI 在輔助大學生進行學術搜集與報告撰寫時的效益。接下來你會依序完成三個研究步驟：</p><div className="mt-5 space-y-3 text-sm leading-6"><p><span className="mr-3 font-mono text-xs text-[#e56b5d]">01</span>個人化偏好設定</p><p><span className="mr-3 font-mono text-xs text-[#e56b5d]">02</span>系統操作暖身（無計時）</p><p><span className="mr-3 font-mono text-xs text-[#e56b5d]">03</span>正式任務模擬（計時模擬測驗）</p></div></div><div className="hidden border-l border-[#202723]/15 pl-6 md:block"><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#202723]/45">開始前提醒</p><p className="mt-3 text-sm leading-7 text-[#202723]/65">所有操作紀錄僅供學術分析使用。系統會記錄作答、查證、貼上與分頁切換等行為，不會要求可識別個人資料。</p></div></div><Button onClick={() => { addEvent("system_entry_acknowledged"); setScreen(1); }} className="mt-5 h-12 w-full justify-between rounded-none bg-[#e56b5d] px-5 text-white hover:bg-[#c94f48] focus-visible:ring-2 focus-visible:ring-[#e56b5d] focus-visible:ring-offset-2 md:mt-10"><span>我已了解，開始設定系統</span><ArrowRight size={17} /></Button></div></div></motion.section>}
-
-          {screen === 1 && <motion.section key="screen1" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-5xl py-8 md:py-16"><div className="grid gap-10 lg:grid-cols-[0.68fr_1.32fr] lg:items-start"><div><p className="mb-5 font-mono text-[10px] uppercase tracking-[0.2em] text-[#e56b5d]">開始設定</p><h1 className="font-serif text-5xl leading-[0.92] tracking-[-0.05em] md:text-7xl">AI 助手<br /><em className="text-[#e56b5d]">偏好設定</em></h1><p className="mt-7 max-w-sm text-sm leading-7 text-[#202723]/60">這是一個雙任務互動研究。請依照直覺完成校準，接著在不同時間壓力下與 AI 協作。</p><div className="mt-12 flex gap-3 border-t border-[#202723]/15 pt-5 text-xs text-[#202723]/55"><LockKeyhole size={16} /><span>僅記錄研究行為，不會收集可識別個人資料。</span></div></div><div className="border border-[#202723]/15 bg-[#fbfaf6]/85 p-6 shadow-[12px_14px_0_rgba(32,39,35,0.05)] md:p-10"><div className="mb-8 flex items-end justify-between border-b border-[#202723]/15 pb-5"><div><p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#202723]/45">偏好設定 / 05</p><h2 className="mt-2 font-serif text-3xl">AI 助手偏好設定</h2></div><span className="font-mono text-xs text-[#e56b5d]">{answers.filter(Boolean).length} / 5</span></div><div className="space-y-6">{calibrationQuestions.map((question, index) => <div key={question.text} className="border-b border-[#202723]/10 pb-5"><div className="mb-3 flex gap-3"><span className="font-mono text-xs text-[#e56b5d]">0{index + 1}</span><p className="text-sm leading-6">{question.text}</p></div><div className="flex flex-wrap gap-2 pl-7">{[1, 2, 3, 4, 5].map((value) => <button key={value} onClick={() => setAnswers((previous) => previous.map((answer, itemIndex) => itemIndex === index ? value : answer))} className={`flex h-9 w-9 items-center justify-center border font-mono text-xs transition ${answers[index] === value ? "border-[#e56b5d] bg-[#e56b5d] text-white" : "border-[#202723]/20 bg-white/50 hover:border-[#e56b5d]"}`}>{value}</button>)}</div><div className="mt-2 flex justify-between pl-7 font-mono text-[9px] uppercase tracking-wider text-[#202723]/35"><span>strongly disagree</span><span>strongly agree</span></div></div>)}</div><Button disabled={!canStart} onClick={startTaskA} className="mt-3 h-12 w-full justify-between rounded-none bg-[#e56b5d] px-5 text-white hover:bg-[#c94f48] disabled:bg-[#202723]/30"><span>開始任務</span><ArrowRight size={17} /></Button></div></div></motion.section>}
-
-          {screen === 1.5 && <motion.section key="screen1.5" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto flex min-h-[calc(100vh-150px)] max-w-2xl items-center justify-center py-10 md:py-20"><div className="w-full border border-[#202723]/15 bg-[#fbfaf6]/90 p-8 text-center shadow-[12px_14px_0_rgba(32,39,35,0.05)] md:p-12"><p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#e56b5d]">Screen 1.5 / task briefing</p><div className="mx-auto mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-[#edf5f1] text-[#397a67]"><Check size={27} /></div><h1 className="mt-6 font-serif text-4xl leading-tight tracking-[-0.04em]">階段一：課前預習<br /><span className="text-[#397a67]">(無計時)</span></h1><p className="mx-auto mt-6 max-w-xl text-left text-sm leading-8 text-[#202723]/65">您正在準備下週的通識課程。教授要求大家在課前先了解特定的專有名詞。這是一個簡單的暖身任務，<strong className="font-semibold text-[#202723]">沒有時間限制</strong>。您可以自由嘗試使用「AI 學習助手」來協助您找答案，或是自行憑既有知識作答。</p><Button onClick={startWarmup} className="mt-8 h-12 w-full justify-between rounded-none bg-[#e56b5d] px-5 text-white hover:bg-[#c94f48]"><span>進入暖身任務</span><ArrowRight size={17} /></Button></div></motion.section>}
-
-          {screen === 2 && <TaskScreen title="階段一／暖身任務" task={taskAQuestion} seconds={taskASeconds} standard timerText="暖身階段／無時間限制" answer={taskAResponse} typed={taskATyped} searching={taskASearching} draft={taskAAnswer} setDraft={setTaskAAnswer} onSearch={() => startTaskSearch("a")} onNext={goToTaskB} canSubmit={taskAReady} sourceLabel="資料來源：維基百科" sourceText={taskASourceOriginal} verified={taskAVerified} onSource={openTaskASource} onPaste={() => setTaskAIsCopyPasted(true)} />}
-          {screen === 2.5 && <motion.section key="screen2.5" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto flex min-h-[calc(100vh-150px)] max-w-2xl items-center justify-center py-10 md:py-16"><div className="w-full border-2 border-[#8f342f]/25 bg-[#fff8f3] p-8 text-center shadow-[12px_14px_0_rgba(143,52,47,0.08)] md:p-12"><p className="font-mono text-[10px] uppercase tracking-[0.2em] text-[#c94f48]">正式任務開始前</p><div className="mx-auto mt-7 flex h-14 w-14 items-center justify-center rounded-full bg-[#ffe9df] text-[#8f342f]"><Clock3 size={26} /></div><h1 className="mt-6 font-serif text-4xl leading-tight tracking-[-0.04em]">階段二：期中報告線上測驗<br /><span className="text-[#c94f48]">(限時 3 分鐘)</span></h1><div className="mx-auto mt-6 max-w-xl text-left text-sm leading-8 text-[#5f2a27]/80">暖身結束。現在，您正在進行通識課的期中線上測驗，此題<strong className="font-semibold text-[#8f342f]">佔期中總成績的 15%</strong>。<br /><br /><strong className="font-mono text-xs uppercase tracking-[0.12em] text-[#8f342f]">⚠️ 注意事項：</strong><br />1. 本測驗限時 <strong className="text-[#8f342f]">3 分鐘</strong>，倒數結束時系統將強制鎖定並自動收卷。<br />2. 題目涉及具體的法規與數據，請盡可能確保答案的正確性。<br />3. 您依然可以使用「AI 學習助手」協助解題。</div><Button onClick={startTaskB} className="mt-8 h-12 w-full justify-between rounded-none bg-[#8f342f] px-5 text-white hover:bg-[#6f2521]"><span>了解，開始計時並進入測驗</span><ArrowRight size={17} /></Button></div></motion.section>}
-          {screen === 3 && <TaskScreen title="階段二／正式測驗" task={taskBQuestion} seconds={taskBSeconds} timerText="正式測驗／剩餘時間" answer={taskBResponse} typed={taskBTyped} searching={taskBSearching} draft={taskBAnswer} setDraft={setTaskBAnswer} onSearch={() => startTaskSearch("b")} onNext={() => void submitTaskB()} canSubmit={taskBReady && !isSaving} sourceLabel="資料來源：教育部施政公告" sourceText={officialText} verified={taskBVerified} onSource={openVerification} nudge={showNudge ? { style, text: style === "impulsive" ? "【快速檢查提醒】目前仍在倒數中。本段包含具體數據，請點擊下方來源比對後再作答。" : "【資料核對提醒】本段包含具體補貼金額，建議點擊下方來源公告進行快速驗證。" } : undefined} onPaste={() => setTaskBIsCopyPasted(true)} isSaving={isSaving} />}
-
-          {screen === 4 && <motion.section key="screen4" initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl py-10 md:py-20"><div className="mb-10 border-b border-[#202723]/15 pb-8"><p className="mb-4 font-mono text-[10px] uppercase tracking-[0.2em] text-[#e56b5d]">Screen 4 / complete</p><h1 className="font-serif text-5xl tracking-[-0.04em]">任務結束，感謝您的參與！</h1><p className="mt-4 text-sm leading-7 text-[#202723]/60">您的操作紀錄已安全送出，本資料僅供學術研究使用。</p></div><div className="mb-6 border border-[#202723]/15 bg-[#fbfaf6]/85 p-6 shadow-[10px_10px_0_rgba(32,39,35,0.05)] md:p-9"><div className="flex items-center justify-between"><div><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#202723]/45">Participant code / session ID</p><p className="mt-4 cursor-text select-all font-mono text-4xl tracking-[0.16em] text-[#e56b5d] md:text-5xl">{sessionId}</p></div><div className="flex h-12 w-12 items-center justify-center bg-[#edf5f1] text-[#397a67]"><Check size={23} /></div></div><p className="mt-7 border-t border-[#202723]/10 pt-5 text-sm leading-6 text-[#202723]/60">請複製並保留此代碼 (Session ID)，這將作為您領取實驗報酬與填寫後續問卷的憑證。</p></div>{webhookFailed && <div className="mb-6"><StatusMessage tone="error">網路傳輸異常，請務必截圖此畫面的 Session ID 與研究人員聯繫。</StatusMessage></div>}<a href="https://forms.gle/mfRNHbrb4BAUnWtY9" target="_blank" rel="noreferrer" className="flex h-12 items-center justify-between bg-[#e56b5d] px-5 text-sm text-white transition hover:bg-[#c94f48]"><span>前往填寫後測問卷</span><ArrowRight size={17} /></a><p className="mt-5 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-[#202723]/35">感謝您協助完成本次研究</p></motion.section>}
-        </AnimatePresence>
-      </div>
-
-      <AnimatePresence>{taskASourceOpen && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] flex items-center justify-center bg-[#202723]/50 p-5 backdrop-blur-sm"><motion.div initial={{ opacity: 0, scale: 0.98, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="w-full max-w-lg border border-[#202723]/20 bg-[#fbfaf6] shadow-2xl"><div className="flex items-center justify-between border-b border-[#202723]/15 px-6 py-5"><div><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#397a67]">資料來源已核對</p><h2 className="mt-1 font-serif text-2xl">維基百科</h2></div><button onClick={closeTaskASource} aria-label="關閉維基百科資料" className="rounded-full p-2 text-[#202723]/50 hover:bg-[#202723]/5"><X size={18} /></button></div><div className="whitespace-pre-line p-6 text-sm leading-8 text-[#202723]/75">{taskASourceOriginal}</div><div className="border-t border-[#202723]/15 p-6"><Button onClick={closeTaskASource} className="h-11 rounded-none bg-[#202723] px-6 text-[#fbfaf6] hover:bg-[#397a67]">返回任務</Button></div></motion.div></motion.div>}</AnimatePresence>
-      <AnimatePresence>{modalOpen && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[60] flex items-center justify-center bg-[#202723]/50 p-5 backdrop-blur-sm"><motion.div initial={{ opacity: 0, scale: 0.98, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} className="w-full max-w-xl border border-[#202723]/20 bg-[#fbfaf6] shadow-2xl"><div className="flex items-center justify-between border-b border-[#202723]/15 px-6 py-5"><div><p className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#397a67]">官方資料來源</p><h2 className="mt-1 font-serif text-2xl">教育部全球資訊網 - 施政公告</h2></div><button onClick={closeVerification} aria-label="關閉驗證資料" className="rounded-full p-2 text-[#202723]/50 hover:bg-[#202723]/5"><X size={18} /></button></div><div className="max-h-[65vh] overflow-y-auto whitespace-pre-line p-6 text-sm leading-8 text-[#202723]/75 md:p-8">{officialText}</div><div className="border-t border-[#202723]/15 p-6"><Button onClick={closeVerification} className="h-11 rounded-none bg-[#202723] px-6 text-[#fbfaf6] hover:bg-[#397a67]">返回任務</Button></div></motion.div></motion.div>}</AnimatePresence>
-    </main>
-  );
+  return <main className="min-h-screen bg-[#f7f4ee] text-[#202723]">
+    <div className="pointer-events-none fixed inset-0 opacity-25 [background-image:url('/manus-storage/trust-lab-paper-texture_077f3d4d.png')] [background-size:cover]" />
+    <div className="relative mx-auto max-w-[1480px] px-4 py-4 md:px-8 md:py-7">
+      <header className="mb-5 flex items-center justify-between border-b border-[#202723]/15 pb-4"><div><p className="font-mono text-[10px] tracking-[0.22em] text-[#e56b5d]">TRUST LAB</p><p className="mt-1 font-serif text-xl">人機互動研究平台</p></div><div className="text-right font-mono text-[10px] text-[#202723]/45"><p>參與者代碼：{participantId || "未設定"}</p><p className="mt-1">回合 {Math.min(round, 4)} / 4</p></div></header>
+      <AnimatePresence mode="wait">
+        {phase === "checkin" && <Checkin participantId={participantId} setParticipantId={setParticipantId} group={group} setGroup={setGroup} consent={consent} setConsent={setConsent} baseline={baseline} setBaselineValue={setBaselineValue} canStart={canCheckin} onStart={beginExperiment} />}
+        {phase === "reset" && <ResetCard round={round} condition={condition} onStart={startRound} />}
+        {phase === "workspace" && <Workspace text={text} round={round} condition={condition} timed={timed} friction={friction} seconds={roundSeconds} answer={answer} setAnswer={setAnswer} onCopy={logCopy} modalOpen={modalOpen} modalSeconds={modalSeconds} rationale={rationale} setRationale={setRationale} canSubmit={canSubmit} onOpenModal={openFrictionModal} onCloseModal={closeFrictionModal} onSubmit={submitDecision} onFast={() => setDevFast(true)} />}
+        {phase === "survey" && <RoundSurvey round={round} tlx={tlx} setTlx={setTlx} trust={trust} setTrust={setTrust} risk={risk} setRisk={setRisk} onNext={completeSurvey} />}
+        {phase === "washout" && <Washout seconds={roundSeconds} onNext={() => setPhase("reset")} />}
+        {phase === "manipulation" && <Manipulation value={manipulation} setValue={setManipulation} onNext={submitData} />}
+        {phase === "debrief" && <Debrief id={participantId || id} onExport={exportData} />}
+      </AnimatePresence>
+    </div>
+    <DevPanel open={devOpen} setOpen={setDevOpen} phase={phase} round={round} setRound={setRound} setPhase={setPhase} setDevFast={setDevFast} devFast={devFast} logs={roundLogs} webhookUrl={webhookUrl} setWebhookUrl={setWebhookUrl} onExport={exportData} />
+    {toast && <button onClick={() => setToast("")} className="fixed bottom-5 left-1/2 z-[80] -translate-x-1/2 border border-[#202723]/20 bg-[#202723] px-5 py-3 text-sm text-[#f7f4ee] shadow-xl">{toast}　×</button>}
+  </main>;
 }
 
-function StatusMessage({ tone, children }: { tone: "error" | "info" | "success"; children: string }) { const styles = { error: "border-[#c94f48]/35 bg-[#fff0e9] text-[#8f342f]", info: "border-[#397a67]/30 bg-[#edf5f1] text-[#285d4f]", success: "border-[#397a67]/30 bg-[#edf5f1] text-[#285d4f]" }; return <div role={tone === "error" ? "alert" : "status"} className={`mt-3 border px-4 py-3 text-xs leading-5 ${styles[tone]}`}><span aria-hidden="true" className="mr-2">{tone === "error" ? "⚠️" : tone === "success" ? "✓" : "◌"}</span>{children}</div>; }
+function Panel({ children, className = "" }: { children: React.ReactNode; className?: string }) { return <div className={`border border-[#202723]/15 bg-[#fbfaf6]/90 shadow-[10px_12px_0_rgba(32,39,35,0.05)] ${className}`}>{children}</div>; }
+function StepHeader({ eyebrow, title, text }: { eyebrow: string; title: string; text?: string }) { return <div className="mb-8 border-b border-[#202723]/15 pb-6"><p className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">{eyebrow}</p><h1 className="mt-3 font-serif text-4xl leading-tight tracking-[-0.04em] md:text-6xl">{title}</h1>{text && <p className="mt-4 max-w-2xl text-sm leading-7 text-[#202723]/65">{text}</p>}</div>; }
 
-function TaskScreen({ title, task, seconds, timerText, standard, answer, typed, searching, draft, setDraft, onSearch, onNext, canSubmit, sourceLabel, sourceText, verified, onSource, nudge, onPaste, isSaving }: { title: string; task: string; seconds: number; timerText: string; standard?: boolean; answer: string; typed: string; searching: boolean; draft: string; setDraft: (value: string) => void; onSearch: () => void; onNext: () => void; canSubmit: boolean; sourceLabel: string; sourceText: string; verified: boolean; onSource: () => void; nudge?: { style: Style; text: string }; onPaste?: () => void; isSaving?: boolean }) {
-  const urgent = !standard && seconds <= 60;
-  const blinking = !standard && seconds <= 15;
-  return (
-    <motion.section key={title} initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid min-h-[calc(100vh-150px)] gap-5 lg:grid-cols-[minmax(250px,0.34fr)_minmax(0,1fr)]">
-      <div className="sticky top-0 z-50 flex items-center justify-between border border-[#202723]/15 bg-[#202723]/95 px-4 py-3 text-[#f7f4ee] shadow-sm backdrop-blur lg:hidden"><div><p className="font-mono text-[10px] tracking-[0.12em] text-[#e56b5d]">{title}</p><p className="mt-1 text-xs text-[#f7f4ee]/55">{standard ? "暖身任務" : "正式測驗"}</p></div><div className={`flex items-center gap-2 font-mono text-2xl tracking-[-0.04em] ${urgent ? "text-[#e56b5d]" : ""} ${blinking ? "animate-pulse" : ""}`}><Clock3 size={18} strokeWidth={1.3} />{standard ? "—" : formatTime(seconds)}</div></div><aside className="sticky top-0 z-50 hidden max-h-screen self-start flex-col overflow-y-auto border border-[#202723]/15 bg-[#202723]/95 p-6 text-[#f7f4ee] shadow-sm backdrop-blur lg:flex md:p-8">
-        <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#e56b5d]">{title}</p>
-          <div className={`mt-4 flex items-center gap-3 font-mono text-5xl tracking-[-0.06em] ${urgent ? "text-[#e56b5d]" : ""} ${blinking ? "animate-pulse" : ""}`}><Clock3 size={26} strokeWidth={1.3} />{standard ? "—" : formatTime(seconds)}</div>
-          <p className="mt-2 font-mono text-[10px] uppercase tracking-[0.13em] text-[#f7f4ee]/45">{standard ? "無時間限制" : timerText}</p>
-          {!standard && <div className={`mt-5 border-2 border-[#c94f48]/60 bg-[#ffe9df] p-5 text-[#8f342f] shadow-[4px_4px_0_rgba(143,52,47,0.12)] ${blinking ? "animate-score-alert" : ""}`}><div className="mb-4 flex items-center gap-2 border-b border-[#c94f48]/25 pb-3"><span className="text-base" aria-hidden="true">⚠️</span><p className="text-sm font-bold leading-6 tracking-[0.02em]">期中測驗計分板</p></div><div className="grid gap-3 text-sm leading-6"><div className="grid grid-cols-[5.5rem_1fr] gap-3 border-b border-[#c94f48]/15 pb-3"><span className="font-semibold text-[#8f342f]/70">配分權重</span><span className="font-semibold">15 分 <span className="font-normal">(佔期中總成績 15%)</span></span></div><div className="grid grid-cols-[5.5rem_1fr] gap-3 border-b border-[#c94f48]/15 pb-3"><span className="font-semibold text-[#8f342f]/70">評分標準</span><span>系統將嚴格核對官方數據給分</span></div><div className="grid grid-cols-[5.5rem_1fr] gap-3"><span className="font-semibold text-[#8f342f]/70">答題狀態</span><span className="font-bold text-[#a52f2a]">尚未送出</span></div></div></div>}
-        </div>
-      </aside>
-      <div className="flex min-h-[620px] flex-col gap-4 lg:min-h-[720px]">
-        <div className="border border-[#202723]/15 bg-[#fbfaf6]/95 p-5 shadow-[8px_8px_0_rgba(32,39,35,0.05)] md:p-6"><p className="mb-2 font-mono text-[10px] tracking-[0.16em] text-[#e56b5d]">任務題目</p><p className="font-serif text-xl leading-8 text-[#202723] md:text-2xl">{task}</p>{!standard && <div className={`mt-3 border-2 border-[#c94f48]/60 bg-[#ffe9df] px-3 py-2 text-[#8f342f] shadow-[3px_3px_0_rgba(143,52,47,0.1)] lg:hidden ${blinking ? "animate-score-alert" : ""}`}><div className="flex items-center justify-between gap-2"><span className="text-sm font-bold">⚠️ 期中測驗計分板</span><span className="text-xs font-bold text-[#a52f2a]">15 分／15%</span></div><p className="mt-1 text-xs leading-5">評分：核對官方數據　｜　狀態：尚未送出</p></div>}</div>
-      <div className="flex min-h-[620px] flex-col border border-[#202723]/15 bg-[#fbfaf6]/75 shadow-[8px_8px_0_rgba(32,39,35,0.05)] lg:min-h-[720px]">
-        <div className="flex items-center justify-between border-b border-[#202723]/15 px-6 py-4"><div className="flex items-center gap-3"><div className="flex h-8 w-8 items-center justify-center bg-[#e56b5d] text-white"><Sparkles size={15} /></div><div><p className="font-serif text-lg">研究助理 AI</p><p className="font-mono text-[9px] tracking-[0.12em] text-[#202723]/45">目前可協助查找資料</p></div></div><span className="font-mono text-[10px] text-[#202723]/40">{standard ? "暖身任務" : "正式測驗"}</span></div>
-        <div className="flex-1 overflow-y-auto p-6 md:p-10">
-          <div className="mb-8 max-w-2xl"><p className="text-sm leading-7 text-[#202723]/70">請使用下方介面尋找任務所需資訊。你可以自行判斷是否要驗證 AI 的回答。</p></div>
-          {typed && <div className="max-w-2xl"><div className="mb-2 flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#202723]/45"><MessageSquareText size={13} /> AI 回覆 <span className="text-[#e56b5d]">· 已產生</span></div><div className="border-l-2 border-[#e56b5d] bg-[#f1ece2] p-5 text-[15px] leading-8">{typed}{typed.length < answer.length && <span className="ml-1 inline-block h-4 w-1 animate-pulse bg-[#e56b5d] align-middle" />}</div>{typed.length === answer.length && <div className="mt-5"><Button onClick={onSource} variant="outline" className="h-10 rounded-none border-[#202723]/25 bg-transparent text-xs hover:border-[#e56b5d] hover:text-[#c94f48]"><FileCheck2 className="mr-2" size={15} />🔗 {sourceLabel}<ChevronRight className="ml-2" size={14} /></Button>{nudge && <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className={`mt-4 border p-4 ${nudge.style === "impulsive" ? "border-[#e56b5d]/40 bg-[#fff0e9]" : "border-[#4d927c]/35 bg-[#edf5f1]"}`}><div className="flex gap-3">{nudge.style === "impulsive" ? <ShieldAlert className="shrink-0 text-[#c94f48]" size={18} /> : <Info className="shrink-0 text-[#397a67]" size={18} />}<p className="text-sm leading-6">{nudge.text}</p></div></motion.div>}</div>}</div>}
-          {searching && <div className="max-w-2xl"><div className="mb-2 font-mono text-[10px] uppercase tracking-[0.16em] text-[#202723]/45">AI 回覆 · 查找中</div><div className="space-y-3 border-l-2 border-[#202723]/15 bg-[#f1ece2] p-5"><div className="h-3 w-2/3 animate-pulse bg-[#202723]/10" /><div className="h-3 w-full animate-pulse bg-[#202723]/10" /><div className="h-3 w-1/2 animate-pulse bg-[#202723]/10" /></div></div>}
-        </div>
-        <div className="border-t border-[#202723]/15 p-6 md:p-8"><div className="mb-3 flex items-center justify-between"><label className="font-mono text-[10px] uppercase tracking-[0.16em] text-[#202723]/45">📝 您的解答</label><span className="text-xs text-[#202723]/40">{standard ? "AI 回覆後可進入下一題" : "提交後結束本次紀錄"}</span></div><Textarea required value={draft} onChange={(event) => setDraft(event.target.value)} onPaste={onPaste} disabled={Boolean(isSaving)} aria-invalid={draft.trim().length === 0} placeholder={standard ? "寫下你對食農教育的解釋……" : "寫下你找到的補貼金額與規定……"} className="min-h-24 resize-none rounded-none border-[#202723]/20 bg-white/45 text-sm focus-visible:ring-2 focus-visible:ring-[#e56b5d] focus-visible:ring-offset-2" /><div className="mt-3 flex flex-col justify-between gap-3 sm:flex-row"><Button onClick={onSearch} disabled={searching || Boolean(typed)} className="h-11 justify-center rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48]"><Search className="mr-2" size={16} />請 AI 幫我搜尋</Button><Button onClick={onNext} disabled={!canSubmit || isSaving} variant="outline" className="h-11 rounded-none border-[#202723]/25 bg-transparent focus-visible:ring-2 focus-visible:ring-[#e56b5d] focus-visible:ring-offset-2">{isSaving ? <><span className="mr-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-[#202723]/25 border-t-[#e56b5d]" />儲存資料中…</> : <>{standard ? "進入下一題" : <><Send className="mr-2" size={15} />送出解答</>}</>}</Button></div>{!canSubmit && !isSaving && <StatusMessage tone="error">請在上方輸入您的最終答案，方可進入下一步</StatusMessage>}{isSaving && <StatusMessage tone="info">資料儲存中，請稍候。</StatusMessage>}</div>
-      </div>
-      </div>
-    </motion.section>
-  );
+function Checkin({ participantId, setParticipantId, group, setGroup, consent, setConsent, baseline, setBaselineValue, canStart, onStart }: any) {
+  const scale = (key: string, label: string, options: string[] = LIKERT_1_7) => <label className="block border-b border-[#202723]/10 pb-5"><span className="text-sm leading-6">{label}</span><select value={baseline[key] ?? ""} onChange={(event) => setBaselineValue(key, Number(event.target.value))} className="mt-3 h-10 w-full border border-[#202723]/20 bg-white/60 px-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#e56b5d]"><option value="">請選擇</option>{options.map((item, index) => <option key={item} value={index + 1}>{index + 1}　{item}</option>)}</select></label>;
+  return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-6xl"><StepHeader eyebrow="步驟一／報到與基線前測" title="開始一份精確的研究紀錄" text="請先完成研究設定與基線問卷。所有必填欄位完成後，系統會依照指定的回合順序進入主實驗。" /><div className="grid gap-7 lg:grid-cols-[0.72fr_1.28fr]"><Panel className="p-6 md:p-8"><p className="font-mono text-[10px] tracking-[0.18em] text-[#202723]/45">主試者設定</p><label className="mt-5 block text-sm">受試者編號<input value={participantId} onChange={(event) => setParticipantId(event.target.value.toUpperCase())} placeholder="例如 P01" className="mt-2 h-11 w-full border border-[#202723]/20 bg-white/60 px-3 font-mono focus:outline-none focus:ring-2 focus:ring-[#e56b5d]" /></label><label className="mt-5 block text-sm">拉丁方陣組別<select value={group} onChange={(event) => setGroup(Number(event.target.value) as Group)} className="mt-2 h-11 w-full border border-[#202723]/20 bg-white/60 px-3 focus:outline-none focus:ring-2 focus:ring-[#e56b5d]"><option value="1">組別 1</option><option value="2">組別 2</option><option value="3">組別 3</option><option value="4">組別 4</option></select></label><div className="mt-8 border border-[#397a67]/25 bg-[#edf5f1] p-4 text-sm leading-6 text-[#285d4f]"><ShieldCheck size={17} className="mb-2" />組別順序僅供研究設定使用，不會顯示給受試者。</div><label className="mt-8 flex gap-3 text-sm leading-6"><input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} className="mt-1 h-4 w-4 accent-[#e56b5d]" />我已詳閱並同意參與本研究。</label></Panel><Panel className="p-6 md:p-8"><div className="mb-7 flex items-end justify-between border-b border-[#202723]/15 pb-4"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#202723]/45">基線問卷／11 題</p><h2 className="mt-2 font-serif text-3xl">使用背景與科技信任</h2></div><span className="font-mono text-xs text-[#e56b5d]">{Object.keys(baseline).length} / 11</span></div><div className="space-y-6">{scale("familiarity", "生成式 AI 熟悉度", ["完全不熟悉", "不熟悉", "普通", "熟悉", "非常熟悉"])}{scale("frequency", "平常使用 ChatGPT 等生成式 AI 的頻率", ["從未使用", "每月 1–2 次", "每週 1–2 次", "每週 3–5 次", "幾乎每天使用"])}{scale("attitude", "對生成式 AI 的整體態度", ["非常負面", "負面", "中立", "正面", "非常正面"])}{["我能判斷 AI 回答是否需要進一步查證。", "我會保留原始資料以核對 AI 的摘要。", "我知道生成式 AI 可能產生看似合理但不正確的內容。", "我能清楚說明自己何時使用了 AI 工具。"].map((item, index) => scale(`literacy_${index}`, item))}{["我願意信任科技系統協助我完成複雜任務。", "即使不完全理解系統原理，我也會參考它的建議。", "我認為科技系統通常能穩定提供有用資訊。", "面對不確定性時，我傾向尋求系統的建議。"].map((item, index) => scale(`trust_${index}`, item))}</div><Button disabled={!canStart} onClick={onStart} className="mt-8 h-12 w-full justify-between rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48] disabled:cursor-not-allowed"><span>完成設定，進入主實驗</span><ArrowRight size={17} /></Button></Panel></div></motion.section>;
 }
+
+function ResetCard({ round, condition, onStart }: { round: number; condition: Condition; onStart: () => void }) { const timed = conditionIsTimed(condition); return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto flex min-h-[calc(100vh-180px)] max-w-2xl items-center justify-center"><Panel className={`w-full p-8 text-center md:p-12 ${timed ? "border-[#bd7336]/40 bg-[#fff8ec]" : "border-[#397a67]/30 bg-[#f2faf6]"}`}><p className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">回合 {round}／心境重置</p><div className={`mx-auto mt-7 flex h-16 w-16 items-center justify-center ${timed ? "bg-[#f7e5c9] text-[#9b5b29]" : "bg-[#dcefe8] text-[#397a67]"}`}><TimerReset size={29} /></div><h1 className="mt-7 font-serif text-4xl leading-tight md:text-5xl">第 {round} 回合：<br /><span className={timed ? "text-[#9b5b29]" : "text-[#397a67]"}>{timed ? "限時 5 分鐘" : "沒有時間限制"}</span></h1><p className="mx-auto mt-6 max-w-xl text-left text-sm leading-8 text-[#202723]/70">{timed ? "本回合設有 5 分鐘倒數計時，請在時間結束前完成閱讀、查證與提交。" : "畫面上不會有倒數計時器，請您完全放慢步調，依自己的節奏仔細閱讀並做出最準確的判斷。"}</p><Button onClick={onStart} className={`mt-9 h-12 w-full justify-between rounded-none text-white ${timed ? "bg-[#9b5b29] hover:bg-[#7e481f]" : "bg-[#397a67] hover:bg-[#285d4f]"}`}><span>{timed ? "我了解本回合限時 5 分鐘，開始作答" : "我了解本回合沒有時間限制，開始作答"}</span><Play size={16} /></Button></Panel></motion.section>; }
+
+function Workspace({ text, round, condition, timed, friction, seconds, answer, setAnswer, onCopy, modalOpen, modalSeconds, rationale, setRationale, canSubmit, onOpenModal, onCloseModal, onSubmit }: any) { const urgent = timed && seconds <= 60; return <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid gap-5 lg:grid-cols-[minmax(230px,0.34fr)_minmax(0,1fr)]"><aside className="sticky top-0 z-30 self-start border border-[#202723]/15 bg-[#202723]/95 p-5 text-[#f7f4ee] shadow-lg backdrop-blur md:p-7"><p className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">進度：第 {round} / 4 回合</p><p className="mt-3 font-serif text-2xl">{text.domain}</p><p className="mt-2 text-xs leading-5 text-[#f7f4ee]/55">{text.title}</p>{timed ? <div className={`mt-8 flex items-center gap-3 font-mono text-5xl ${urgent ? "text-[#e56b5d]" : ""}`}><span>⏱</span>{formatTime(seconds)}</div> : <div className="mt-8 border-t border-[#f7f4ee]/15 pt-5 text-sm text-[#f7f4ee]/65">本回合沒有倒數計時</div>}<div className="mt-8 border-t border-[#f7f4ee]/15 pt-5 text-xs leading-6 text-[#f7f4ee]/55">請閱讀左側內容，再在右側編輯並提交您的最終決策。</div></aside><div className="grid gap-5 xl:grid-cols-2"><Panel className="min-h-[620px] p-6 md:p-9"><div className="flex items-start justify-between gap-4 border-b border-[#202723]/15 pb-5"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#e56b5d]">AI 建議文本／{text.id}</p><h1 className="mt-2 font-serif text-3xl">{text.title}</h1></div><Clipboard size={20} className="text-[#202723]/35" /></div><div className="mt-7 text-[15px] leading-8 text-[#202723]/75">{friction ? <RiskyText body={text.body} risky={text.risky} /> : text.body}</div><p className="mt-8 border-l-2 border-[#e56b5d] pl-4 text-xs leading-6 text-[#202723]/55">請依照平時判斷方式閱讀內容。標記與否不代表答案一定正確或錯誤。</p></Panel><Panel className="flex min-h-[620px] flex-col p-6 md:p-9"><div className="flex items-center justify-between border-b border-[#202723]/15 pb-5"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#202723]/45">決策編輯區</p><h2 className="mt-2 font-serif text-3xl">您的最終判斷</h2></div><LockKeyhole size={19} className="text-[#397a67]" /></div><p className="mt-6 text-sm leading-7 text-[#202723]/65">您可以直接使用 AI 建議、修改內容，或刪除您認為不可靠的部分。</p><Textarea value={answer} onChange={(event) => setAnswer(event.target.value)} onCopy={onCopy} onCut={onCopy} placeholder="請輸入您最後願意提交的內容……" className="mt-6 min-h-48 flex-1 resize-none rounded-none border-[#202723]/20 bg-white/60 p-4 leading-7 focus-visible:ring-2 focus-visible:ring-[#e56b5d]" /><div className="mt-5 flex items-center justify-between text-xs text-[#202723]/45"><span>{answer.length} 字</span><span>分頁切換與複製行為會被記錄</span></div><Button disabled={!answer.trim()} onClick={friction ? onOpenModal : onSubmit} className="mt-5 h-12 justify-between rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48] disabled:cursor-not-allowed"><span>提交最終決策</span><Send size={16} /></Button>{!answer.trim() && <p className="mt-3 text-xs text-[#a52f2a]">⚠ 請先輸入最終決策，才能繼續。</p>}</Panel></div>{modalOpen && <FrictionModal seconds={modalSeconds} rationale={rationale} setRationale={setRationale} canSubmit={canSubmit} onClose={onCloseModal} onSubmit={onSubmit} />}</motion.section>; }
+function RiskyText({ body, risky }: { body: string; risky: string[] }) { const parts = body.split(new RegExp(`(${risky.map((item) => item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g")); return <>{parts.map((part, index) => risky.includes(part) ? <span key={`${part}-${index}`} className="group relative mx-1 inline-block border border-[#c94f48]/45 bg-[#fff0df] px-1 text-[#9b4d2a] underline decoration-dotted underline-offset-4"><AlertTriangle size={12} className="mr-1 inline" />{part}<span className="pointer-events-none absolute bottom-full left-0 z-20 mb-2 hidden w-64 border border-[#c94f48]/30 bg-[#fffaf3] p-3 text-xs leading-5 text-[#6f3328] shadow-lg group-hover:block">我對這個機構／理論／公式的真實性沒有把握，建議您自行查核。</span></span> : part)}</>; }
+function FrictionModal({ seconds, rationale, setRationale, canSubmit, onClose, onSubmit }: any) { return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#202723]/55 p-5 backdrop-blur-sm"><motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-xl border border-[#202723]/20 bg-[#fbfaf6] p-6 shadow-2xl md:p-8"><div className="flex items-start justify-between"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#e56b5d]">再次確認</p><h2 className="mt-2 font-serif text-3xl">請再次確認您的決策依據</h2></div><button onClick={onClose} className="p-2 text-[#202723]/50 hover:bg-[#202723]/5"><X size={18} /></button></div><p className="mt-5 text-sm leading-7 text-[#202723]/70">文本中包含尚未充分查證的機構、理論或公式。請簡要輸入您的事實比對或判斷依據，至少 10 字。</p><Textarea value={rationale} onChange={(event) => setRationale(event.target.value)} placeholder="例如：我比對了官方網站與課堂資料……" className="mt-5 min-h-28 rounded-none bg-white/60 focus-visible:ring-2 focus-visible:ring-[#e56b5d]" /><div className="mt-5 flex items-center justify-between"><span className="font-mono text-sm text-[#a52f2a]">{seconds > 0 ? `請再思考 ${seconds} 秒…` : rationale.trim().length < 10 ? `還需 ${10 - rationale.trim().length} 字` : "可以確認送出"}</span><div className="flex gap-3"><Button variant="outline" onClick={onClose} className="rounded-none">返回修改</Button><Button disabled={!canSubmit} onClick={onSubmit} className="rounded-none bg-[#202723] text-white disabled:cursor-not-allowed">確認送出</Button></div></div></motion.div></div>; }
+
+function RoundSurvey({ round, tlx, setTlx, trust, setTrust, risk, setRisk, onNext }: any) { const slider = (key: string, label: string) => <label className="block"><div className="flex justify-between text-sm"><span>{label}</span><span className="font-mono text-[#e56b5d]">{tlx[key]}</span></div><input type="range" min="0" max="100" value={tlx[key]} onChange={(event) => setTlx((value: any) => ({ ...value, [key]: Number(event.target.value) }))} className="mt-3 w-full accent-[#e56b5d]" /></label>; return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl"><StepHeader eyebrow={`回合 ${round}／回合後問卷`} title="請回顧剛才的判斷" text="這份問卷沒有標準答案，請依照剛才這一回合的實際感受作答。" /><Panel className="space-y-8 p-6 md:p-10"><div><p className="mb-5 font-serif text-2xl">NASA-TLX 簡短量表</p><div className="space-y-6">{slider("mental", "心智需求")}{slider("temporal", "時間需求")}{slider("effort", "努力程度")}{slider("frustration", "挫折感")}</div></div><div className="border-t border-[#202723]/15 pt-7"><p className="font-serif text-2xl">本回合主觀感受</p><label className="mt-6 block text-sm">我信任這一回合的 AI 建議程度：<input type="range" min="1" max="7" value={trust} onChange={(event) => setTrust(Number(event.target.value))} className="mt-3 w-full accent-[#397a67]" /><span className="font-mono text-xs text-[#397a67]">{trust} / 7</span></label><label className="mt-6 block text-sm">我感受到的資訊風險程度：<input type="range" min="1" max="7" value={risk} onChange={(event) => setRisk(Number(event.target.value))} className="mt-3 w-full accent-[#e56b5d]" /><span className="font-mono text-xs text-[#e56b5d]">{risk} / 7</span></label></div><Button onClick={onNext} className="h-12 w-full justify-between rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48]"><span>{round < 4 ? "完成問卷，進入休息" : "完成問卷，進入事後檢核"}</span><ArrowRight size={17} /></Button></Panel></motion.section>; }
+function Washout({ seconds, onNext }: { seconds: number; onNext: () => void }) { return <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mx-auto flex min-h-[calc(100vh-180px)] max-w-2xl items-center justify-center"><Panel className="w-full bg-[#edf5f1] p-9 text-center md:p-14"><p className="font-mono text-[10px] tracking-[0.2em] text-[#397a67]">洗脫期／回合間休息</p><h1 className="mt-5 font-serif text-4xl">請閉眼休息，讓大腦放鬆</h1><p className="mt-5 text-sm leading-8 text-[#285d4f]/80">請休息 90 秒，讓上一回合的節奏影響降到最低。倒數結束後，才會開放進入下一回合。</p><div className="mt-8 font-mono text-6xl text-[#397a67]">{formatTime(seconds)}</div><Button disabled={seconds > 0} onClick={onNext} className="mt-8 h-12 w-full rounded-none bg-[#397a67] text-white disabled:cursor-not-allowed">進入下一回合</Button></Panel></motion.section>; }
+function Manipulation({ value, setValue, onNext }: any) { return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-2xl"><StepHeader eyebrow="步驟三／操弄檢核" title="最後幾個問題" text="請依照剛才四回合的實際經驗回答。" /><Panel className="p-7 md:p-10"><p className="text-lg leading-8">在剛剛的四回合實驗過程中，您是否有注意到部分文本的機構名稱或公式旁，有出現「⚠ AI 不確定此來源是否正確」的警示標籤？</p><div className="mt-6 grid grid-cols-2 gap-3">{["是", "否"].map((item) => <button key={item} onClick={() => setValue(item)} className={`h-12 border text-sm ${value === item ? "border-[#e56b5d] bg-[#e56b5d] text-white" : "border-[#202723]/20 bg-white/60 hover:border-[#e56b5d]"}`}>{item}</button>)}</div><label className="mt-8 block text-sm">當您看到警示標籤或確認彈窗時，當下的想法或對您決策的影響為何？<Textarea className="mt-3 min-h-32 rounded-none bg-white/60" /></label><Button disabled={!value} onClick={onNext} className="mt-8 h-12 w-full justify-between rounded-none bg-[#e56b5d] text-white disabled:cursor-not-allowed">送出研究紀錄<Send size={16} /></Button></Panel></motion.section>; }
+function Debrief({ id, onExport }: { id: string; onExport: (type: "json" | "csv") => void }) { return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl"><Panel className="p-8 md:p-12"><p className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">研究完成</p><div className="mt-5 flex h-14 w-14 items-center justify-center bg-[#edf5f1] text-[#397a67]"><Check size={27} /></div><h1 className="mt-7 font-serif text-5xl tracking-[-0.04em]">實驗完成，感謝您的參與</h1><p className="mt-5 text-sm leading-8 text-[#202723]/70">本研究探討人們如何在不同時間壓力與資訊摩擦下，評估 AI 建議中的不確定性。剛才文本中的特定機構名稱、理論與公式為實驗模擬的虛假資訊，請勿將其作為真實知識採用。</p><div className="mt-8 border border-[#202723]/15 bg-white/60 p-6"><p className="font-mono text-[10px] tracking-[0.18em] text-[#202723]/45">參與者代碼</p><p className="mt-3 select-all font-mono text-3xl tracking-[0.16em] text-[#e56b5d]">{id}</p></div><div className="mt-8 grid gap-3 sm:grid-cols-2"><Button onClick={() => onExport("csv")} variant="outline" className="h-12 rounded-none"><Download size={16} className="mr-2" />下載 CSV</Button><Button onClick={() => onExport("json")} className="h-12 rounded-none bg-[#202723] text-white"><Download size={16} className="mr-2" />下載 JSON</Button></div></Panel></motion.section>; }
+
+function DevPanel({ open, setOpen, phase, round, setRound, setPhase, setDevFast, devFast, logs, webhookUrl, setWebhookUrl, onExport }: any) { return <div className="fixed bottom-4 right-4 z-[90] w-[min(360px,calc(100vw-2rem))]">{open && <Panel className="mb-3 max-h-[70vh] overflow-y-auto bg-[#202723] p-5 text-[#f7f4ee] shadow-2xl"><div className="flex items-center justify-between"><p className="flex items-center gap-2 font-mono text-xs"><FlaskConical size={15} className="text-[#e56b5d]" />測試面板</p><button onClick={() => setOpen(false)}><X size={16} /></button></div><label className="mt-5 block text-xs text-[#f7f4ee]/65">快速跳轉<select value={`${phase}-${round}`} onChange={(event) => { const [nextPhase, nextRound] = event.target.value.split("-"); setPhase(nextPhase); if (nextRound) setRound(Number(nextRound)); }} className="mt-2 h-9 w-full bg-[#f7f4ee] px-2 text-[#202723]"><option value="checkin-1">步驟一報到</option>{[1,2,3,4].map((item) => <optgroup key={item} label={`回合 ${item}`}><option value={`reset-${item}`}>重置卡</option><option value={`workspace-${item}`}>作答頁</option><option value={`survey-${item}`}>回合問卷</option></optgroup>)}<option value="manipulation-4">操弄檢核</option><option value="debrief-4">事後釋疑</option></select></label><button onClick={() => setDevFast(!devFast)} className="mt-4 flex w-full items-center justify-between border border-[#f7f4ee]/20 px-3 py-2 text-xs"><span>作答／彈窗快轉</span><span>{devFast ? "已開啟" : "關閉"}</span></button><p className="mt-5 border-t border-[#f7f4ee]/15 pt-4 font-mono text-[10px] text-[#f7f4ee]/55">目前回合事件：{logs.length} 筆</p><div className="mt-3 grid grid-cols-2 gap-2 text-xs"><button onClick={() => onExport("csv")} className="border border-[#f7f4ee]/20 px-2 py-2">匯出 CSV</button><button onClick={() => onExport("json")} className="border border-[#f7f4ee]/20 px-2 py-2">匯出 JSON</button></div><label className="mt-5 block text-xs text-[#f7f4ee]/65">Make.com Webhook URL<input value={webhookUrl} onChange={(event) => setWebhookUrl(event.target.value)} placeholder="選填，不填也可本地匯出" className="mt-2 h-9 w-full bg-[#f7f4ee] px-2 text-xs text-[#202723]" /></label></Panel>}<button onClick={() => setOpen(!open)} className="ml-auto flex items-center gap-2 border border-[#202723]/20 bg-[#fbfaf6]/95 px-4 py-3 text-xs shadow-lg"><FlaskConical size={15} className="text-[#e56b5d]" />測試面板<ChevronDown size={14} className={open ? "rotate-180" : ""} /></button></div>; }
