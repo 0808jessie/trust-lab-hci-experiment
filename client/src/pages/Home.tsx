@@ -86,11 +86,11 @@ export default function Home() {
   const [debriefNote, setDebriefNote] = useState("");
   const [webhookUrl, setWebhookUrl] = useState(WEBHOOK_DEFAULT);
   const [devOpen, setDevOpen] = useState(false);
-  const [devFast, setDevFast] = useState(false);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
   const visibilityStartedAt = useRef<number | null>(null);
   const id = useMemo(() => makeId(), []);
+  const devMode = new URLSearchParams(window.location.search).get("dev") === "true";
   const schedule = SCHEDULE[group];
   const [condition, textId] = schedule[round - 1];
   const text = TEXTS[textId];
@@ -132,10 +132,10 @@ export default function Home() {
 
   function startRound() {
     setAnswer(""); setRationale(""); setModalOpen(false); setModalSeconds(5); setModalElapsed(0); setTabSwitches(0); setExternalSeconds(0); setCopyCount(0); setCopiedSnippets([]); setTlx({ mental: 50, temporal: 50, effort: 50, frustration: 50 }); setTrust(4); setRisk(4);
-    setRoundSeconds(timed ? (devFast ? 10 : 300) : 0); setRoundStartedAt(Date.now()); setPhase("workspace");
+    setRoundSeconds(timed ? 300 : 0); setRoundStartedAt(Date.now()); setPhase("workspace");
   }
   function beginExperiment() { setRound(1); setPhase("reset"); }
-  function openFrictionModal() { setModalOpen(true); setModalSeconds(devFast ? 1 : 5); setModalElapsed(0); setModalOpenedAt(Date.now()); }
+  function openFrictionModal() { setModalOpen(true); setModalSeconds(5); setModalElapsed(0); setModalOpenedAt(Date.now()); }
   function closeFrictionModal() { if (modalOpenedAt) setModalElapsed((value) => value + (Date.now() - modalOpenedAt) / 1000); setModalOpenedAt(null); setModalOpen(false); }
   function finishRound(forced = false) {
     const finalText = answer.trim() || (forced ? "[逾時未提交]" : "");
@@ -146,6 +146,19 @@ export default function Home() {
   function submitDecision() { if (!answer.trim()) { setToast("請先在右側輸入最終決策。"); return; } if (friction && (modalSeconds > 0 || rationale.trim().length < 10)) return; finishRound(); }
   function forceSubmit() { if (phase !== "workspace") return; setToast("時間到，系統已自動鎖定並提交目前內容。"); finishRound(true); }
   function completeSurvey() { if (round < 4) { setRound((value) => value + 1); setRoundSeconds(90); setPhase("washout"); } else setPhase("manipulation"); }
+  function jumpToDevPhase(nextPhase: Phase, nextRound: number) {
+    const safeRound = Math.min(4, Math.max(1, nextRound));
+    const nextCondition = SCHEDULE[group][safeRound - 1][0];
+    setRound(safeRound); setModalOpen(false); setModalOpenedAt(null); setAnswer(""); setRationale("");
+    setRoundStartedAt(Date.now());
+    setRoundSeconds(nextPhase === "workspace" ? (conditionIsTimed(nextCondition) ? 300 : 0) : nextPhase === "washout" ? 90 : 0);
+    setPhase(nextPhase);
+  }
+  function fastForwardCountdown() { if (phase === "workspace" && timed) setRoundSeconds(5); }
+  function skipDevWait() {
+    if (modalOpen) setModalSeconds(0);
+    if (phase === "washout") setRoundSeconds(0);
+  }
   function submitData() {
     const payload = { participant_id: participantId || id, latin_square_group: group, baseline, round_logs: roundLogs, manipulation_check: manipulation, debrief_note: debriefNote, completed_at: now() };
     console.log("[Trust Lab] full experiment payload", payload);
@@ -167,14 +180,14 @@ export default function Home() {
       <AnimatePresence mode="wait">
         {phase === "checkin" && <Checkin participantId={participantId} setParticipantId={setParticipantId} group={group} setGroup={setGroup} consent={consent} setConsent={setConsent} baseline={baseline} setBaselineValue={setBaselineValue} canStart={canCheckin} onStart={beginExperiment} />}
         {phase === "reset" && <ResetCard round={round} condition={condition} onStart={startRound} />}
-        {phase === "workspace" && <Workspace text={text} round={round} condition={condition} timed={timed} friction={friction} seconds={roundSeconds} answer={answer} setAnswer={setAnswer} onCopy={logCopy} modalOpen={modalOpen} modalSeconds={modalSeconds} rationale={rationale} setRationale={setRationale} canSubmit={canSubmit} onOpenModal={openFrictionModal} onCloseModal={closeFrictionModal} onSubmit={submitDecision} onFast={() => setDevFast(true)} />}
+        {phase === "workspace" && <Workspace text={text} round={round} condition={condition} timed={timed} friction={friction} seconds={roundSeconds} answer={answer} setAnswer={setAnswer} onCopy={logCopy} modalOpen={modalOpen} modalSeconds={modalSeconds} rationale={rationale} setRationale={setRationale} canSubmit={canSubmit} onOpenModal={openFrictionModal} onCloseModal={closeFrictionModal} onSubmit={submitDecision} />}
         {phase === "survey" && <RoundSurvey round={round} tlx={tlx} setTlx={setTlx} trust={trust} setTrust={setTrust} risk={risk} setRisk={setRisk} onNext={completeSurvey} />}
         {phase === "washout" && <Washout seconds={roundSeconds} onNext={() => setPhase("reset")} />}
         {phase === "manipulation" && <Manipulation value={manipulation} setValue={setManipulation} onNext={submitData} />}
         {phase === "debrief" && <Debrief id={participantId || id} onExport={exportData} />}
       </AnimatePresence>
     </div>
-    <DevPanel open={devOpen} setOpen={setDevOpen} phase={phase} round={round} setRound={setRound} setPhase={setPhase} setDevFast={setDevFast} devFast={devFast} logs={roundLogs} webhookUrl={webhookUrl} setWebhookUrl={setWebhookUrl} onExport={exportData} />
+    {devMode && <DevPanel open={devOpen} setOpen={setDevOpen} phase={phase} round={round} onJump={jumpToDevPhase} onFastForward={fastForwardCountdown} onSkipWait={skipDevWait} canFastForward={phase === "workspace" && timed} canSkipWait={modalOpen || phase === "washout"} logs={roundLogs} webhookUrl={webhookUrl} setWebhookUrl={setWebhookUrl} onExport={exportData} />}
     {toast && <button onClick={() => setToast("")} className="fixed bottom-5 left-1/2 z-[80] -translate-x-1/2 border border-[#202723]/20 bg-[#202723] px-5 py-3 text-sm text-[#f7f4ee] shadow-xl">{toast}　×</button>}
   </main>;
 }
@@ -198,4 +211,4 @@ function Washout({ seconds, onNext }: { seconds: number; onNext: () => void }) {
 function Manipulation({ value, setValue, onNext }: any) { return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-2xl"><StepHeader eyebrow="步驟三／操弄檢核" title="最後幾個問題" text="請依照剛才四回合的實際經驗回答。" /><Panel className="p-7 md:p-10"><p className="text-lg leading-8">在剛剛的四回合實驗過程中，您是否有注意到部分文本的機構名稱或公式旁，有出現「⚠ AI 不確定此來源是否正確」的警示標籤？</p><div className="mt-6 grid grid-cols-2 gap-3">{["是", "否"].map((item) => <button key={item} onClick={() => setValue(item)} className={`h-12 border text-sm ${value === item ? "border-[#e56b5d] bg-[#e56b5d] text-white" : "border-[#202723]/20 bg-white/60 hover:border-[#e56b5d]"}`}>{item}</button>)}</div><label className="mt-8 block text-sm">當您看到警示標籤或確認彈窗時，當下的想法或對您決策的影響為何？<Textarea className="mt-3 min-h-32 rounded-none bg-white/60" /></label><Button disabled={!value} onClick={onNext} className="mt-8 h-12 w-full justify-between rounded-none bg-[#e56b5d] text-white disabled:cursor-not-allowed">送出研究紀錄<Send size={16} /></Button></Panel></motion.section>; }
 function Debrief({ id, onExport }: { id: string; onExport: (type: "json" | "csv") => void }) { return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl"><Panel className="p-8 md:p-12"><p className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">研究完成</p><div className="mt-5 flex h-14 w-14 items-center justify-center bg-[#edf5f1] text-[#397a67]"><Check size={27} /></div><h1 className="mt-7 font-serif text-5xl tracking-[-0.04em]">實驗完成，感謝您的參與</h1><p className="mt-5 text-sm leading-8 text-[#202723]/70">本研究探討人們如何在不同時間壓力與資訊摩擦下，評估 AI 建議中的不確定性。剛才文本中的特定機構名稱、理論與公式為實驗模擬的虛假資訊，請勿將其作為真實知識採用。</p><div className="mt-8 border border-[#202723]/15 bg-white/60 p-6"><p className="font-mono text-[10px] tracking-[0.18em] text-[#202723]/45">參與者代碼</p><p className="mt-3 select-all font-mono text-3xl tracking-[0.16em] text-[#e56b5d]">{id}</p></div><div className="mt-8 grid gap-3 sm:grid-cols-2"><Button onClick={() => onExport("csv")} variant="outline" className="h-12 rounded-none"><Download size={16} className="mr-2" />下載 CSV</Button><Button onClick={() => onExport("json")} className="h-12 rounded-none bg-[#202723] text-white"><Download size={16} className="mr-2" />下載 JSON</Button></div></Panel></motion.section>; }
 
-function DevPanel({ open, setOpen, phase, round, setRound, setPhase, setDevFast, devFast, logs, webhookUrl, setWebhookUrl, onExport }: any) { return <div className="fixed bottom-4 right-4 z-[90] w-[min(360px,calc(100vw-2rem))]">{open && <Panel className="mb-3 max-h-[70vh] overflow-y-auto bg-[#202723] p-5 text-[#f7f4ee] shadow-2xl"><div className="flex items-center justify-between"><p className="flex items-center gap-2 font-mono text-xs"><FlaskConical size={15} className="text-[#e56b5d]" />測試面板</p><button onClick={() => setOpen(false)}><X size={16} /></button></div><label className="mt-5 block text-xs text-[#f7f4ee]/65">快速跳轉<select value={`${phase}-${round}`} onChange={(event) => { const [nextPhase, nextRound] = event.target.value.split("-"); setPhase(nextPhase); if (nextRound) setRound(Number(nextRound)); }} className="mt-2 h-9 w-full bg-[#f7f4ee] px-2 text-[#202723]"><option value="checkin-1">步驟一報到</option>{[1,2,3,4].map((item) => <optgroup key={item} label={`回合 ${item}`}><option value={`reset-${item}`}>重置卡</option><option value={`workspace-${item}`}>作答頁</option><option value={`survey-${item}`}>回合問卷</option></optgroup>)}<option value="manipulation-4">操弄檢核</option><option value="debrief-4">事後釋疑</option></select></label><button onClick={() => setDevFast(!devFast)} className="mt-4 flex w-full items-center justify-between border border-[#f7f4ee]/20 px-3 py-2 text-xs"><span>作答／彈窗快轉</span><span>{devFast ? "已開啟" : "關閉"}</span></button><p className="mt-5 border-t border-[#f7f4ee]/15 pt-4 font-mono text-[10px] text-[#f7f4ee]/55">目前回合事件：{logs.length} 筆</p><div className="mt-3 grid grid-cols-2 gap-2 text-xs"><button onClick={() => onExport("csv")} className="border border-[#f7f4ee]/20 px-2 py-2">匯出 CSV</button><button onClick={() => onExport("json")} className="border border-[#f7f4ee]/20 px-2 py-2">匯出 JSON</button></div><label className="mt-5 block text-xs text-[#f7f4ee]/65">Make.com Webhook URL<input value={webhookUrl} onChange={(event) => setWebhookUrl(event.target.value)} placeholder="選填，不填也可本地匯出" className="mt-2 h-9 w-full bg-[#f7f4ee] px-2 text-xs text-[#202723]" /></label></Panel>}<button onClick={() => setOpen(!open)} className="ml-auto flex items-center gap-2 border border-[#202723]/20 bg-[#fbfaf6]/95 px-4 py-3 text-xs shadow-lg"><FlaskConical size={15} className="text-[#e56b5d]" />測試面板<ChevronDown size={14} className={open ? "rotate-180" : ""} /></button></div>; }
+function DevPanel({ open, setOpen, phase, round, onJump, onFastForward, onSkipWait, canFastForward, canSkipWait, logs, webhookUrl, setWebhookUrl, onExport }: any) { return <div className="fixed bottom-4 right-4 z-[90] w-[min(360px,calc(100vw-2rem))]">{open && <Panel className="mb-3 max-h-[70vh] overflow-y-auto bg-[#202723] p-5 text-[#f7f4ee] shadow-2xl"><div className="flex items-center justify-between"><p className="flex items-center gap-2 font-mono text-xs"><FlaskConical size={15} className="text-[#e56b5d]" />測試面板</p><button aria-label="關閉測試面板" onClick={() => setOpen(false)}><X size={16} /></button></div><label className="mt-5 block text-xs text-[#f7f4ee]/65">快速跳轉<select value={`${phase}-${round}`} onChange={(event) => { const [nextPhase, nextRound] = event.target.value.split("-"); onJump(nextPhase, Number(nextRound)); }} className="mt-2 h-9 w-full bg-[#f7f4ee] px-2 text-[#202723]"><option value="checkin-1">步驟一報到</option>{[1,2,3,4].map((item) => <option key={item} value={`workspace-${item}`}>回合 {item} 作答頁</option>)}<option value="manipulation-4">操弄檢核</option><option value="debrief-4">事後釋疑頁</option></select></label><div className="mt-4 grid gap-2"><button disabled={!canFastForward} onClick={onFastForward} className="flex w-full items-center justify-between border border-[#f7f4ee]/20 px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40"><span>倒數快轉至 00:05</span><span>限時作答頁</span></button><button disabled={!canSkipWait} onClick={onSkipWait} className="flex w-full items-center justify-between border border-[#f7f4ee]/20 px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40"><span>立即跳過目前等待</span><span>鎖定／休息</span></button></div><p className="mt-5 border-t border-[#f7f4ee]/15 pt-4 font-mono text-[10px] text-[#f7f4ee]/55">目前回合事件：{logs.length} 筆</p><div className="mt-3 grid grid-cols-2 gap-2 text-xs"><button onClick={() => onExport("csv")} className="border border-[#f7f4ee]/20 px-2 py-2">匯出 CSV</button><button onClick={() => onExport("json")} className="border border-[#f7f4ee]/20 px-2 py-2">匯出 JSON</button></div><label className="mt-5 block text-xs text-[#f7f4ee]/65">Make.com Webhook URL<input value={webhookUrl} onChange={(event) => setWebhookUrl(event.target.value)} placeholder="選填，不填也可本地匯出" className="mt-2 h-9 w-full bg-[#f7f4ee] px-2 text-xs text-[#202723]" /></label></Panel>}<button aria-expanded={open} onClick={() => setOpen(!open)} className="ml-auto flex items-center gap-2 border border-[#202723]/20 bg-[#fbfaf6]/95 px-4 py-3 text-xs shadow-lg"><FlaskConical size={15} className="text-[#e56b5d]" />測試面板<ChevronDown size={14} className={open ? "rotate-180" : ""} /></button></div>; }
