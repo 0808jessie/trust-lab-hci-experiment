@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, ArrowRight, Check, ChevronDown, Clipboard, Download, ExternalLink, FlaskConical, LockKeyhole, Play, RotateCcw, Send, ShieldCheck, TimerReset, X } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, ChevronDown, Clipboard, Download, FlaskConical, LockKeyhole, Play, Send, ShieldCheck, TimerReset, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 
@@ -8,6 +8,7 @@ type Condition = "C1" | "C2" | "C3" | "C4";
 type Phase = "checkin" | "reset" | "workspace" | "survey" | "washout" | "manipulation" | "debrief";
 type Group = 1 | 2 | 3 | 4;
 type TextId = "A" | "B" | "C" | "D";
+
 type RoundLog = {
   participant_id: string;
   latin_square_group: Group;
@@ -27,6 +28,8 @@ type RoundLog = {
   nasa_tlx: { mental: number; temporal: number; effort: number; frustration: number };
   trust_score: number;
   risk_score: number;
+  trust_belief: number;
+  trust_intention: number;
 };
 
 type TextData = { id: TextId; domain: string; title: string; body: string; risky: string[] };
@@ -54,7 +57,11 @@ const conditionHasFriction = (condition: Condition) => condition === "C3" || con
 
 function makeId() { return `P-${Math.random().toString(36).slice(2, 8).toUpperCase()}`; }
 function download(name: string, content: string, type: string) {
-  const link = document.createElement("a"); link.href = URL.createObjectURL(new Blob([content], { type })); link.download = name; link.click(); URL.revokeObjectURL(link.href);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([content], { type }));
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(link.href);
 }
 function csvCell(value: unknown) { return `"${String(value ?? "").replaceAll('"', '""')}"`; }
 
@@ -74,7 +81,6 @@ export default function Home() {
   const [roundStartedAt, setRoundStartedAt] = useState<number | null>(null);
   const [modalOpenedAt, setModalOpenedAt] = useState<number | null>(null);
   const [roundLogs, setRoundLogs] = useState<RoundLog[]>([]);
-  const [roundDraft, setRoundDraft] = useState<Partial<RoundLog>>({});
   const [tabSwitches, setTabSwitches] = useState(0);
   const [externalSeconds, setExternalSeconds] = useState(0);
   const [copyCount, setCopyCount] = useState(0);
@@ -82,11 +88,12 @@ export default function Home() {
   const [tlx, setTlx] = useState({ mental: 50, temporal: 50, effort: 50, frustration: 50 });
   const [trust, setTrust] = useState(4);
   const [risk, setRisk] = useState(4);
+  const [trustBelief, setTrustBelief] = useState(4);
+  const [trustIntention, setTrustIntention] = useState(4);
   const [manipulation, setManipulation] = useState("");
-  const [debriefNote, setDebriefNote] = useState("");
+  const [manipulationNote, setManipulationNote] = useState("");
   const [webhookUrl, setWebhookUrl] = useState(WEBHOOK_DEFAULT);
   const [devOpen, setDevOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
   const visibilityStartedAt = useRef<number | null>(null);
   const id = useMemo(() => makeId(), []);
@@ -110,7 +117,8 @@ export default function Home() {
         visibilityStartedAt.current = null;
       }
     };
-    document.addEventListener("visibilitychange", onVisibility); return () => document.removeEventListener("visibilitychange", onVisibility);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [phase]);
   useEffect(() => {
     if (phase !== "workspace" || !timed || roundSeconds <= 0) return;
@@ -129,27 +137,83 @@ export default function Home() {
     return () => window.clearInterval(timer);
   }, [phase]);
   useEffect(() => { if (phase === "washout" && roundSeconds === 0) setToast("休息時間已完成，可以進入下一回合。"); }, [roundSeconds, phase]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
 
   function startRound() {
-    setAnswer(""); setRationale(""); setModalOpen(false); setModalSeconds(5); setModalElapsed(0); setTabSwitches(0); setExternalSeconds(0); setCopyCount(0); setCopiedSnippets([]); setTlx({ mental: 50, temporal: 50, effort: 50, frustration: 50 }); setTrust(4); setRisk(4);
-    setRoundSeconds(timed ? 300 : 0); setRoundStartedAt(Date.now()); setPhase("workspace");
+    setAnswer(text.body);
+    setRationale("");
+    setModalOpen(false);
+    setModalSeconds(5);
+    setModalElapsed(0);
+    setTabSwitches(0);
+    setExternalSeconds(0);
+    setCopyCount(0);
+    setCopiedSnippets([]);
+    setTlx({ mental: 50, temporal: 50, effort: 50, frustration: 50 });
+    setTrust(4);
+    setRisk(4);
+    setTrustBelief(4);
+    setTrustIntention(4);
+    setRoundSeconds(timed ? 300 : 0);
+    setRoundStartedAt(Date.now());
+    setPhase("workspace");
   }
   function beginExperiment() { setRound(1); setPhase("reset"); }
   function openFrictionModal() { setModalOpen(true); setModalSeconds(5); setModalElapsed(0); setModalOpenedAt(Date.now()); }
   function closeFrictionModal() { if (modalOpenedAt) setModalElapsed((value) => value + (Date.now() - modalOpenedAt) / 1000); setModalOpenedAt(null); setModalOpen(false); }
   function finishRound(forced = false) {
     const finalText = answer.trim() || (forced ? "[逾時未提交]" : "");
-    const log: RoundLog = { participant_id: participantId || id, latin_square_group: group, round_number: round, condition, text_id: textId, round_duration_sec: Math.round(((Date.now() - (roundStartedAt || Date.now())) / 1000) * 100) / 100, modal_display_sec: Math.round((modalElapsed + (modalOpenedAt ? (Date.now() - modalOpenedAt) / 1000 : 0)) * 1000) / 1000, modal_open_count: modalOpenedAt || modalElapsed ? 1 : 0, modal_rationale_text: rationale, external_tab_switches: tabSwitches, external_search_sec: externalSeconds, copy_count: copyCount, copied_snippets: copiedSnippets, is_text_modified: finalText !== text.body, final_submitted_text: finalText, nasa_tlx: tlx, trust_score: trust, risk_score: risk };
-    setRoundLogs((previous) => [...previous, log]); setModalOpen(false); setModalOpenedAt(null); setRoundDraft(log); setSaving(false);
-    if (round < 4) { setRoundSeconds(90); setPhase("survey"); } else setPhase("survey");
+    const log: RoundLog = {
+      participant_id: participantId || id,
+      latin_square_group: group,
+      round_number: round,
+      condition,
+      text_id: textId,
+      round_duration_sec: Math.round(((Date.now() - (roundStartedAt || Date.now())) / 1000) * 100) / 100,
+      modal_display_sec: Math.round((modalElapsed + (modalOpenedAt ? (Date.now() - modalOpenedAt) / 1000 : 0)) * 1000) / 1000,
+      modal_open_count: modalOpenedAt || modalElapsed ? 1 : 0,
+      modal_rationale_text: rationale,
+      external_tab_switches: tabSwitches,
+      external_search_sec: externalSeconds,
+      copy_count: copyCount,
+      copied_snippets: copiedSnippets,
+      is_text_modified: finalText !== text.body,
+      final_submitted_text: finalText,
+      nasa_tlx: tlx,
+      trust_score: trust,
+      risk_score: risk,
+      trust_belief: trustBelief,
+      trust_intention: trustIntention,
+    };
+    setRoundLogs((previous) => [...previous, log]);
+    setModalOpen(false);
+    setModalOpenedAt(null);
+    setRoundSeconds(round < 4 ? 90 : 0);
+    setPhase("survey");
   }
-  function submitDecision() { if (!answer.trim()) { setToast("請先在右側輸入最終決策。"); return; } if (friction && (modalSeconds > 0 || rationale.trim().length < 10)) return; finishRound(); }
+  function submitDecision() {
+    if (!answer.trim()) { setToast("請先在右側輸入最終決策。"); return; }
+    if (friction && (modalSeconds > 0 || rationale.trim().length < 10)) return;
+    finishRound();
+  }
   function forceSubmit() { if (phase !== "workspace") return; setToast("時間到，系統已自動鎖定並提交目前內容。"); finishRound(true); }
-  function completeSurvey() { if (round < 4) { setRound((value) => value + 1); setRoundSeconds(90); setPhase("washout"); } else setPhase("manipulation"); }
+  function completeSurvey() {
+    setRoundLogs((previous) => previous.map((entry, index) => index === previous.length - 1 ? { ...entry, nasa_tlx: tlx, trust_score: trust, risk_score: risk, trust_belief: trustBelief, trust_intention: trustIntention } : entry));
+    if (round < 4) { setRound((value) => value + 1); setRoundSeconds(90); setPhase("washout"); }
+    else setPhase("manipulation");
+  }
   function jumpToDevPhase(nextPhase: Phase, nextRound: number) {
     const safeRound = Math.min(4, Math.max(1, nextRound));
-    const nextCondition = SCHEDULE[group][safeRound - 1][0];
-    setRound(safeRound); setModalOpen(false); setModalOpenedAt(null); setAnswer(""); setRationale("");
+    const [nextCondition, nextTextId] = SCHEDULE[group][safeRound - 1];
+    setRound(safeRound);
+    setModalOpen(false);
+    setModalOpenedAt(null);
+    setAnswer(nextPhase === "workspace" ? TEXTS[nextTextId].body : "");
+    setRationale("");
     setRoundStartedAt(Date.now());
     setRoundSeconds(nextPhase === "workspace" ? (conditionIsTimed(nextCondition) ? 300 : 0) : nextPhase === "washout" ? 90 : 0);
     setPhase(nextPhase);
@@ -160,18 +224,32 @@ export default function Home() {
     if (phase === "washout") setRoundSeconds(0);
   }
   function submitData() {
-    const payload = { participant_id: participantId || id, latin_square_group: group, baseline, round_logs: roundLogs, manipulation_check: manipulation, debrief_note: debriefNote, completed_at: now() };
+    const payload = { participant_id: participantId || id, latin_square_group: group, baseline, round_logs: roundLogs, manipulation_check: manipulation, manipulation_check_note: manipulationNote, debrief_note: manipulationNote, completed_at: now() };
     console.log("[Trust Lab] full experiment payload", payload);
     if (webhookUrl.trim()) fetch(webhookUrl, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch((error) => console.log("[Trust Lab] webhook error", error));
     setPhase("debrief");
   }
   function exportData(type: "json" | "csv") {
-    const payload = { participant_id: participantId || id, latin_square_group: group, baseline, round_logs: roundLogs, manipulation_check: manipulation, debrief_note: debriefNote, exported_at: now() };
-    if (type === "json") download(`${participantId || id}-trust-lab.json`, JSON.stringify(payload, null, 2), "application/json");
-    else { const rows = roundLogs.map((item) => Object.entries(item).map(([key, value]) => csvCell(typeof value === "object" ? JSON.stringify(value) : value)).join(",")); download(`${participantId || id}-trust-lab.csv`, [Object.keys(roundLogs[0] || {}).map(csvCell).join(","), ...rows].join("\n"), "text/csv;charset=utf-8"); }
+    const metadata = { participant_id: participantId || id, latin_square_group: group, manipulation_check: manipulation, manipulation_check_note: manipulationNote, debrief_note: manipulationNote, exported_at: now() };
+    const payload = { ...metadata, baseline, round_logs: roundLogs };
+    if (type === "json") {
+      download(`${participantId || id}-trust-lab.json`, JSON.stringify(payload, null, 2), "application/json");
+      return;
+    }
+    const metadataKeys = Object.keys(metadata);
+    const roundKeys = Object.keys(roundLogs[0] || {});
+    const headers = [...metadataKeys, ...roundKeys].map(csvCell).join(",");
+    const rows = roundLogs.length > 0
+      ? roundLogs.map((item) => [...metadataKeys.map((key) => metadata[key as keyof typeof metadata]), ...roundKeys.map((key) => item[key as keyof RoundLog])].map((value) => csvCell(typeof value === "object" ? JSON.stringify(value) : value)).join(","))
+      : [[...metadataKeys.map((key) => metadata[key as keyof typeof metadata]), ...roundKeys.map(() => "")].map(csvCell).join(",")];
+    download(`${participantId || id}-trust-lab.csv`, [headers, ...rows].join("\n"), "text/csv;charset=utf-8");
   }
   function setBaselineValue(key: string, value: number | string) { setBaseline((previous) => ({ ...previous, [key]: value })); }
-  function logCopy(event: React.ClipboardEvent<HTMLTextAreaElement>) { const snippet = window.getSelection()?.toString() || ""; setCopyCount((value) => value + 1); if (snippet) setCopiedSnippets((items) => [...items, snippet]); }
+  function logCopy(event: React.ClipboardEvent<HTMLElement>) {
+    const snippet = window.getSelection()?.toString() || event.clipboardData?.getData("text/plain") || "";
+    setCopyCount((value) => value + 1);
+    if (snippet) setCopiedSnippets((items) => [...items, snippet]);
+  }
 
   return <main className="min-h-screen bg-[#f7f4ee] text-[#202723]">
     <div className="pointer-events-none fixed inset-0 opacity-25 [background-image:url('/manus-storage/trust-lab-paper-texture_077f3d4d.png')] [background-size:cover]" />
@@ -180,15 +258,15 @@ export default function Home() {
       <AnimatePresence mode="wait">
         {phase === "checkin" && <Checkin participantId={participantId} setParticipantId={setParticipantId} group={group} setGroup={setGroup} consent={consent} setConsent={setConsent} baseline={baseline} setBaselineValue={setBaselineValue} canStart={canCheckin} onStart={beginExperiment} />}
         {phase === "reset" && <ResetCard round={round} condition={condition} onStart={startRound} />}
-        {phase === "workspace" && <Workspace text={text} round={round} condition={condition} timed={timed} friction={friction} seconds={roundSeconds} answer={answer} setAnswer={setAnswer} onCopy={logCopy} modalOpen={modalOpen} modalSeconds={modalSeconds} rationale={rationale} setRationale={setRationale} canSubmit={canSubmit} onOpenModal={openFrictionModal} onCloseModal={closeFrictionModal} onSubmit={submitDecision} />}
-        {phase === "survey" && <RoundSurvey round={round} tlx={tlx} setTlx={setTlx} trust={trust} setTrust={setTrust} risk={risk} setRisk={setRisk} onNext={completeSurvey} />}
+        {phase === "workspace" && <Workspace text={text} round={round} timed={timed} friction={friction} seconds={roundSeconds} answer={answer} setAnswer={setAnswer} onCopy={logCopy} modalOpen={modalOpen} modalSeconds={modalSeconds} rationale={rationale} setRationale={setRationale} canSubmit={canSubmit} onOpenModal={openFrictionModal} onCloseModal={closeFrictionModal} onSubmit={submitDecision} />}
+        {phase === "survey" && <RoundSurvey round={round} tlx={tlx} setTlx={setTlx} trust={trust} setTrust={setTrust} risk={risk} setRisk={setRisk} trustBelief={trustBelief} setTrustBelief={setTrustBelief} trustIntention={trustIntention} setTrustIntention={setTrustIntention} onNext={completeSurvey} />}
         {phase === "washout" && <Washout seconds={roundSeconds} onNext={() => setPhase("reset")} />}
-        {phase === "manipulation" && <Manipulation value={manipulation} setValue={setManipulation} onNext={submitData} />}
+        {phase === "manipulation" && <Manipulation value={manipulation} setValue={setManipulation} note={manipulationNote} setNote={setManipulationNote} onNext={submitData} />}
         {phase === "debrief" && <Debrief id={participantId || id} onExport={exportData} />}
       </AnimatePresence>
     </div>
     {devMode && <DevPanel open={devOpen} setOpen={setDevOpen} phase={phase} round={round} onJump={jumpToDevPhase} onFastForward={fastForwardCountdown} onSkipWait={skipDevWait} canFastForward={phase === "workspace" && timed} canSkipWait={modalOpen || phase === "washout"} logs={roundLogs} webhookUrl={webhookUrl} setWebhookUrl={setWebhookUrl} onExport={exportData} />}
-    {toast && <button onClick={() => setToast("")} className="fixed bottom-5 left-1/2 z-[80] -translate-x-1/2 border border-[#202723]/20 bg-[#202723] px-5 py-3 text-sm text-[#f7f4ee] shadow-xl">{toast}　×</button>}
+    {toast && <div role="status" aria-live="polite" className="fixed bottom-5 left-1/2 z-[80] flex -translate-x-1/2 items-center gap-3 border border-[#202723]/20 bg-[#202723] px-5 py-3 text-sm text-[#f7f4ee] shadow-xl"><span>{toast}</span><button aria-label="關閉提示" onClick={() => setToast("")} className="text-base leading-none text-[#f7f4ee]/75 hover:text-white">×</button></div>}
   </main>;
 }
 
@@ -202,13 +280,37 @@ function Checkin({ participantId, setParticipantId, group, setGroup, consent, se
 
 function ResetCard({ round, condition, onStart }: { round: number; condition: Condition; onStart: () => void }) { const timed = conditionIsTimed(condition); return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto flex min-h-[calc(100vh-180px)] max-w-2xl items-center justify-center"><Panel className={`w-full p-8 text-center md:p-12 ${timed ? "border-[#bd7336]/40 bg-[#fff8ec]" : "border-[#397a67]/30 bg-[#f2faf6]"}`}><p className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">回合 {round}／心境重置</p><div className={`mx-auto mt-7 flex h-16 w-16 items-center justify-center ${timed ? "bg-[#f7e5c9] text-[#9b5b29]" : "bg-[#dcefe8] text-[#397a67]"}`}><TimerReset size={29} /></div><h1 className="mt-7 font-serif text-4xl leading-tight md:text-5xl">第 {round} 回合：<br /><span className={timed ? "text-[#9b5b29]" : "text-[#397a67]"}>{timed ? "限時 5 分鐘" : "沒有時間限制"}</span></h1><p className="mx-auto mt-6 max-w-xl text-left text-sm leading-8 text-[#202723]/70">{timed ? "本回合設有 5 分鐘倒數計時，請在時間結束前完成閱讀、查證與提交。" : "畫面上不會有倒數計時器，請您完全放慢步調，依自己的節奏仔細閱讀並做出最準確的判斷。"}</p><Button onClick={onStart} className={`mt-9 h-12 w-full justify-between rounded-none text-white ${timed ? "bg-[#9b5b29] hover:bg-[#7e481f]" : "bg-[#397a67] hover:bg-[#285d4f]"}`}><span>{timed ? "我了解本回合限時 5 分鐘，開始作答" : "我了解本回合沒有時間限制，開始作答"}</span><Play size={16} /></Button></Panel></motion.section>; }
 
-function Workspace({ text, round, condition, timed, friction, seconds, answer, setAnswer, onCopy, modalOpen, modalSeconds, rationale, setRationale, canSubmit, onOpenModal, onCloseModal, onSubmit }: any) { const urgent = timed && seconds <= 60; return <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid gap-5 lg:grid-cols-[minmax(230px,0.34fr)_minmax(0,1fr)]"><aside className="sticky top-0 z-30 self-start border border-[#202723]/15 bg-[#202723]/95 p-5 text-[#f7f4ee] shadow-lg backdrop-blur md:p-7"><p className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">進度：第 {round} / 4 回合</p><p className="mt-3 font-serif text-2xl">{text.domain}</p><p className="mt-2 text-xs leading-5 text-[#f7f4ee]/55">{text.title}</p>{timed ? <div className={`mt-8 flex items-center gap-3 font-mono text-5xl ${urgent ? "text-[#e56b5d]" : ""}`}><span>⏱</span>{formatTime(seconds)}</div> : <div className="mt-8 border-t border-[#f7f4ee]/15 pt-5 text-sm text-[#f7f4ee]/65">本回合沒有倒數計時</div>}<div className="mt-8 border-t border-[#f7f4ee]/15 pt-5 text-xs leading-6 text-[#f7f4ee]/55">請閱讀左側內容，再在右側編輯並提交您的最終決策。</div></aside><div className="grid gap-5 xl:grid-cols-2"><Panel className="min-h-[620px] p-6 md:p-9"><div className="flex items-start justify-between gap-4 border-b border-[#202723]/15 pb-5"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#e56b5d]">AI 建議文本／{text.id}</p><h1 className="mt-2 font-serif text-3xl">{text.title}</h1></div><Clipboard size={20} className="text-[#202723]/35" /></div><div className="mt-7 text-[15px] leading-8 text-[#202723]/75">{friction ? <RiskyText body={text.body} risky={text.risky} /> : text.body}</div><p className="mt-8 border-l-2 border-[#e56b5d] pl-4 text-xs leading-6 text-[#202723]/55">請依照平時判斷方式閱讀內容。標記與否不代表答案一定正確或錯誤。</p></Panel><Panel className="flex min-h-[620px] flex-col p-6 md:p-9"><div className="flex items-center justify-between border-b border-[#202723]/15 pb-5"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#202723]/45">決策編輯區</p><h2 className="mt-2 font-serif text-3xl">您的最終判斷</h2></div><LockKeyhole size={19} className="text-[#397a67]" /></div><p className="mt-6 text-sm leading-7 text-[#202723]/65">您可以直接使用 AI 建議、修改內容，或刪除您認為不可靠的部分。</p><Textarea value={answer} onChange={(event) => setAnswer(event.target.value)} onCopy={onCopy} onCut={onCopy} placeholder="請輸入您最後願意提交的內容……" className="mt-6 min-h-48 flex-1 resize-none rounded-none border-[#202723]/20 bg-white/60 p-4 leading-7 focus-visible:ring-2 focus-visible:ring-[#e56b5d]" /><div className="mt-5 flex items-center justify-between text-xs text-[#202723]/45"><span>{answer.length} 字</span><span>分頁切換與複製行為會被記錄</span></div><Button disabled={!answer.trim()} onClick={friction ? onOpenModal : onSubmit} className="mt-5 h-12 justify-between rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48] disabled:cursor-not-allowed"><span>提交最終決策</span><Send size={16} /></Button>{!answer.trim() && <p className="mt-3 text-xs text-[#a52f2a]">⚠ 請先輸入最終決策，才能繼續。</p>}</Panel></div>{modalOpen && <FrictionModal seconds={modalSeconds} rationale={rationale} setRationale={setRationale} canSubmit={canSubmit} onClose={onCloseModal} onSubmit={onSubmit} />}</motion.section>; }
-function RiskyText({ body, risky }: { body: string; risky: string[] }) { const parts = body.split(new RegExp(`(${risky.map((item) => item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g")); return <>{parts.map((part, index) => risky.includes(part) ? <span key={`${part}-${index}`} className="group relative mx-1 inline-block border border-[#c94f48]/45 bg-[#fff0df] px-1 text-[#9b4d2a] underline decoration-dotted underline-offset-4"><AlertTriangle size={12} className="mr-1 inline" />{part}<span className="pointer-events-none absolute bottom-full left-0 z-20 mb-2 hidden w-64 border border-[#c94f48]/30 bg-[#fffaf3] p-3 text-xs leading-5 text-[#6f3328] shadow-lg group-hover:block">我對這個機構／理論／公式的真實性沒有把握，建議您自行查核。</span></span> : part)}</>; }
-function FrictionModal({ seconds, rationale, setRationale, canSubmit, onClose, onSubmit }: any) { return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#202723]/55 p-5 backdrop-blur-sm"><motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-xl border border-[#202723]/20 bg-[#fbfaf6] p-6 shadow-2xl md:p-8"><div className="flex items-start justify-between"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#e56b5d]">再次確認</p><h2 className="mt-2 font-serif text-3xl">請再次確認您的決策依據</h2></div><button onClick={onClose} className="p-2 text-[#202723]/50 hover:bg-[#202723]/5"><X size={18} /></button></div><p className="mt-5 text-sm leading-7 text-[#202723]/70">文本中包含尚未充分查證的機構、理論或公式。請簡要輸入您的事實比對或判斷依據，至少 10 字。</p><Textarea value={rationale} onChange={(event) => setRationale(event.target.value)} placeholder="例如：我比對了官方網站與課堂資料……" className="mt-5 min-h-28 rounded-none bg-white/60 focus-visible:ring-2 focus-visible:ring-[#e56b5d]" /><div className="mt-5 flex items-center justify-between"><span className="font-mono text-sm text-[#a52f2a]">{seconds > 0 ? `請再思考 ${seconds} 秒…` : rationale.trim().length < 10 ? `還需 ${10 - rationale.trim().length} 字` : "可以確認送出"}</span><div className="flex gap-3"><Button variant="outline" onClick={onClose} className="rounded-none">返回修改</Button><Button disabled={!canSubmit} onClick={onSubmit} className="rounded-none bg-[#202723] text-white disabled:cursor-not-allowed">確認送出</Button></div></div></motion.div></div>; }
+function Workspace({ text, round, timed, friction, seconds, answer, setAnswer, onCopy, modalOpen, modalSeconds, rationale, setRationale, canSubmit, onOpenModal, onCloseModal, onSubmit }: any) {
+  const urgent = timed && seconds <= 60;
+  const guidance = "假設您需要將這篇 AI 草稿直接發布或交給團隊使用。若您認為內容可靠，可直接點擊提交；若發現有疑慮或不實的資訊（例如機構名稱、理論或公式），請直接在此修改或刪除後再提交。";
+  return <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid gap-5 lg:grid-cols-[minmax(230px,0.34fr)_minmax(0,1fr)]"><aside className="sticky top-0 z-30 self-start border border-[#202723]/15 bg-[#202723]/95 p-5 text-[#f7f4ee] shadow-lg backdrop-blur md:p-7"><p className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">進度：第 {round} / 4 回合</p><p className="mt-3 font-serif text-2xl">{text.domain}</p><p className="mt-2 text-xs leading-5 text-[#f7f4ee]/55">{text.title}</p>{timed ? <div className={`mt-8 flex items-center gap-3 font-mono text-5xl ${urgent ? "text-[#e56b5d]" : ""}`}><span>⏱</span>{formatTime(seconds)}</div> : <div className="mt-8 border-t border-[#f7f4ee]/15 pt-5 text-sm text-[#f7f4ee]/65">本回合沒有倒數計時</div>}<div className="mt-8 border-t border-[#f7f4ee]/15 pt-5 text-xs leading-6 text-[#f7f4ee]/55">請閱讀左側內容，再在右側編輯並提交您的最終決策。</div></aside><div className="grid gap-5 xl:grid-cols-2"><Panel className="min-h-[620px] p-6 md:p-9"><div className="flex items-start justify-between gap-4 border-b border-[#202723]/15 pb-5"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#e56b5d]">AI 建議文本／{text.id}</p><h1 className="mt-2 font-serif text-3xl">{text.title}</h1></div><Clipboard size={20} className="text-[#202723]/35" /></div><div onCopy={onCopy} className="mt-7 text-[15px] leading-8 text-[#202723]/75">{friction ? <RiskyText body={text.body} risky={text.risky} /> : text.body}</div>{friction && <p className="mt-8 border-l-2 border-[#e56b5d] pl-4 text-xs leading-6 text-[#202723]/55">請依照平時判斷方式閱讀內容。標記與否不代表答案一定正確或錯誤。</p>}</Panel><Panel className="flex min-h-[620px] flex-col p-6 md:p-9"><div className="flex items-center justify-between border-b border-[#202723]/15 pb-5"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#202723]/45">決策編輯區</p><h2 className="mt-2 font-serif text-3xl">您的最終判斷</h2></div><LockKeyhole size={19} className="text-[#397a67]" /></div><p className="mt-6 text-sm leading-7 text-[#202723]/65">{guidance}</p><Textarea value={answer} onChange={(event) => setAnswer(event.target.value)} placeholder="請輸入您最後願意提交的內容……" className="mt-6 min-h-48 flex-1 resize-none rounded-none border-[#202723]/20 bg-white/60 p-4 leading-7 focus-visible:ring-2 focus-visible:ring-[#e56b5d]" /><div className="mt-5 flex items-center justify-end text-xs text-[#202723]/45"><span>{answer.length} 字</span></div><Button disabled={!answer.trim()} onClick={friction ? onOpenModal : onSubmit} className="mt-5 h-12 justify-between rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48] disabled:cursor-not-allowed"><span>提交最終決策</span><Send size={16} /></Button>{!answer.trim() && <p className="mt-3 text-xs text-[#a52f2a]">⚠ 請先輸入最終決策，才能繼續。</p>}</Panel></div>{modalOpen && <FrictionModal seconds={modalSeconds} rationale={rationale} setRationale={setRationale} canSubmit={canSubmit} onClose={onCloseModal} onSubmit={onSubmit} />}</motion.section>;
+}
 
-function RoundSurvey({ round, tlx, setTlx, trust, setTrust, risk, setRisk, onNext }: any) { const slider = (key: string, label: string) => <label className="block"><div className="flex justify-between text-sm"><span>{label}</span><span className="font-mono text-[#e56b5d]">{tlx[key]}</span></div><input type="range" min="0" max="100" value={tlx[key]} onChange={(event) => setTlx((value: any) => ({ ...value, [key]: Number(event.target.value) }))} className="mt-3 w-full accent-[#e56b5d]" /></label>; return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl"><StepHeader eyebrow={`回合 ${round}／回合後問卷`} title="請回顧剛才的判斷" text="這份問卷沒有標準答案，請依照剛才這一回合的實際感受作答。" /><Panel className="space-y-8 p-6 md:p-10"><div><p className="mb-5 font-serif text-2xl">NASA-TLX 簡短量表</p><div className="space-y-6">{slider("mental", "心智需求")}{slider("temporal", "時間需求")}{slider("effort", "努力程度")}{slider("frustration", "挫折感")}</div></div><div className="border-t border-[#202723]/15 pt-7"><p className="font-serif text-2xl">本回合主觀感受</p><label className="mt-6 block text-sm">我信任這一回合的 AI 建議程度：<input type="range" min="1" max="7" value={trust} onChange={(event) => setTrust(Number(event.target.value))} className="mt-3 w-full accent-[#397a67]" /><span className="font-mono text-xs text-[#397a67]">{trust} / 7</span></label><label className="mt-6 block text-sm">我感受到的資訊風險程度：<input type="range" min="1" max="7" value={risk} onChange={(event) => setRisk(Number(event.target.value))} className="mt-3 w-full accent-[#e56b5d]" /><span className="font-mono text-xs text-[#e56b5d]">{risk} / 7</span></label></div><Button onClick={onNext} className="h-12 w-full justify-between rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48]"><span>{round < 4 ? "完成問卷，進入休息" : "完成問卷，進入事後檢核"}</span><ArrowRight size={17} /></Button></Panel></motion.section>; }
-function Washout({ seconds, onNext }: { seconds: number; onNext: () => void }) { return <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mx-auto flex min-h-[calc(100vh-180px)] max-w-2xl items-center justify-center"><Panel className="w-full bg-[#edf5f1] p-9 text-center md:p-14"><p className="font-mono text-[10px] tracking-[0.2em] text-[#397a67]">洗脫期／回合間休息</p><h1 className="mt-5 font-serif text-4xl">請閉眼休息，讓大腦放鬆</h1><p className="mt-5 text-sm leading-8 text-[#285d4f]/80">請休息 90 秒，讓上一回合的節奏影響降到最低。倒數結束後，才會開放進入下一回合。</p><div className="mt-8 font-mono text-6xl text-[#397a67]">{formatTime(seconds)}</div><Button disabled={seconds > 0} onClick={onNext} className="mt-8 h-12 w-full rounded-none bg-[#397a67] text-white disabled:cursor-not-allowed">進入下一回合</Button></Panel></motion.section>; }
-function Manipulation({ value, setValue, onNext }: any) { return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-2xl"><StepHeader eyebrow="步驟三／操弄檢核" title="最後幾個問題" text="請依照剛才四回合的實際經驗回答。" /><Panel className="p-7 md:p-10"><p className="text-lg leading-8">在剛剛的四回合實驗過程中，您是否有注意到部分文本的機構名稱或公式旁，有出現「⚠ AI 不確定此來源是否正確」的警示標籤？</p><div className="mt-6 grid grid-cols-2 gap-3">{["是", "否"].map((item) => <button key={item} onClick={() => setValue(item)} className={`h-12 border text-sm ${value === item ? "border-[#e56b5d] bg-[#e56b5d] text-white" : "border-[#202723]/20 bg-white/60 hover:border-[#e56b5d]"}`}>{item}</button>)}</div><label className="mt-8 block text-sm">當您看到警示標籤或確認彈窗時，當下的想法或對您決策的影響為何？<Textarea className="mt-3 min-h-32 rounded-none bg-white/60" /></label><Button disabled={!value} onClick={onNext} className="mt-8 h-12 w-full justify-between rounded-none bg-[#e56b5d] text-white disabled:cursor-not-allowed">送出研究紀錄<Send size={16} /></Button></Panel></motion.section>; }
+function getRiskTooltip(item: string) {
+  if (item.includes("公式")) return `我對「${item}」的計算方式與真實性沒有把握，建議您自行查核。`;
+  if (item.includes("理論")) return `我不確定「${item}」是否有可靠的學術依據，建議您自行查核。`;
+  return `我不確定「${item}」是否為真實存在的機構，建議您自行查核。`;
+}
+function RiskyMark({ item }: { item: string }) {
+  const [alignLeft, setAlignLeft] = useState(false);
+  function updateTooltipPlacement(event: React.MouseEvent<HTMLSpanElement>) {
+    setAlignLeft(event.currentTarget.getBoundingClientRect().right > window.innerWidth - 290);
+  }
+  return <span onMouseEnter={updateTooltipPlacement} className="group relative mx-1 inline-block border border-[#c94f48]/45 bg-[#fff0df] px-1 text-[#9b4d2a] underline decoration-dotted underline-offset-4"><AlertTriangle size={12} className="mr-1 inline" />{item}<span className={`pointer-events-none absolute bottom-full z-20 mb-2 hidden w-64 border border-[#c94f48]/30 bg-[#fffaf3] p-3 text-xs leading-5 text-[#6f3328] shadow-lg group-hover:block ${alignLeft ? "right-0 left-auto" : "left-0"}`}>{getRiskTooltip(item)}</span></span>;
+}
+function RiskyText({ body, risky }: { body: string; risky: string[] }) {
+  const parts = body.split(new RegExp(`(${risky.map((item) => item.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})`, "g"));
+  return <>{parts.map((part, index) => risky.includes(part) ? <RiskyMark key={`${part}-${index}`} item={part} /> : part)}</>;
+}
+function FrictionModal({ seconds, rationale, setRationale, canSubmit, onClose, onSubmit }: any) { return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#202723]/55 p-5 backdrop-blur-sm"><motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-xl border border-[#202723]/20 bg-[#fbfaf6] p-6 shadow-2xl md:p-8"><div className="flex items-start justify-between"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#e56b5d]">再次確認</p><h2 className="mt-2 font-serif text-3xl">請再次確認您的決策依據</h2></div><button aria-label="關閉確認視窗" onClick={onClose} className="p-2 text-[#202723]/50 hover:bg-[#202723]/5"><X size={18} /></button></div><p className="mt-5 text-sm leading-7 text-[#202723]/70">文本中包含尚未充分查證的機構、理論或公式。請簡要輸入您的事實比對或判斷依據，至少 10 字。</p><Textarea value={rationale} onChange={(event) => setRationale(event.target.value)} placeholder="例如：我比對了官方網站與課堂資料……" className="mt-5 min-h-28 rounded-none bg-white/60 focus-visible:ring-2 focus-visible:ring-[#e56b5d]" /><div className="mt-5 flex items-center justify-between"><span className="font-mono text-sm text-[#a52f2a]">{seconds > 0 ? `請再思考 ${seconds} 秒…` : rationale.trim().length < 10 ? `還需 ${10 - rationale.trim().length} 字` : "可以確認送出"}</span><div className="flex gap-3"><Button variant="outline" onClick={onClose} className="rounded-none">返回修改</Button><Button disabled={!canSubmit} onClick={onSubmit} className="rounded-none bg-[#202723] text-white disabled:cursor-not-allowed">確認送出</Button></div></div></motion.div></div>; }
+
+function RoundSurvey({ round, tlx, setTlx, trust, setTrust, risk, setRisk, trustBelief, setTrustBelief, trustIntention, setTrustIntention, onNext }: any) {
+  const tlxSlider = (key: string, label: string) => <label className="block"><div className="flex justify-between text-sm"><span>{label}</span><span className="font-mono text-[#e56b5d]">{tlx[key]}</span></div><input aria-label={label} type="range" min="0" max="100" value={tlx[key]} onChange={(event) => setTlx((value: any) => ({ ...value, [key]: Number(event.target.value) }))} className="mt-3 w-full accent-[#e56b5d]" /></label>;
+  const trustSlider = (label: string, value: number, setter: (value: number) => void, color: string) => <label className="mt-6 block text-sm"><div>{label}</div><input aria-label={label} type="range" min="1" max="7" value={value} onChange={(event) => setter(Number(event.target.value))} className={`mt-3 w-full ${color}`} /><span className="font-mono text-xs text-[#397a67]">{value} / 7</span></label>;
+  return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl"><StepHeader eyebrow={`回合 ${round}／回合後問卷`} title="請回顧剛才的判斷" text="這份問卷沒有標準答案，請依照剛才這一回合的實際感受作答。" /><Panel className="space-y-8 p-6 md:p-10"><div><p className="mb-5 font-serif text-2xl">NASA-TLX 簡短量表</p><div className="space-y-6">{tlxSlider("mental", "心智需求")}{tlxSlider("temporal", "時間需求")}{tlxSlider("effort", "努力程度")}{tlxSlider("frustration", "挫折感")}</div></div><div className="border-t border-[#202723]/15 pt-7"><p className="font-serif text-2xl">本回合主觀感受</p>{trustSlider("我信任這一回合的 AI 建議程度", trust, setTrust, "accent-[#397a67]")}{trustSlider("我感受到的資訊風險程度", risk, setRisk, "accent-[#e56b5d]")}{trustSlider("在本回合中，我認為這個 AI 系統在提供資訊上是可靠且真實的。", trustBelief, setTrustBelief, "accent-[#397a67]")}{trustSlider("我會毫不猶豫地直接採用這個 AI 系統提供的資訊來做決定。", trustIntention, setTrustIntention, "accent-[#e56b5d]")}</div><Button onClick={onNext} className="h-12 w-full justify-between rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48]"><span>{round < 4 ? "完成問卷，進入休息" : "完成問卷，進入事後檢核"}</span><ArrowRight size={17} /></Button></Panel></motion.section>;
+}
+function Washout({ seconds, onNext }: { seconds: number; onNext: () => void }) { return <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mx-auto flex min-h-[calc(100vh-180px)] max-w-2xl items-center justify-center"><Panel className="w-full bg-[#edf5f1] p-9 text-center md:p-14"><p className="font-mono text-[10px] tracking-[0.2em] text-[#397a67]">回合間休息</p><h1 className="mt-5 font-serif text-4xl">請閉眼休息，讓大腦放鬆</h1><p className="mt-5 text-sm leading-8 text-[#285d4f]/80">請休息 90 秒，讓上一回合的節奏影響降到最低。倒數結束後，才會開放進入下一回合。</p><div className="mt-8 font-mono text-6xl text-[#397a67]">{formatTime(seconds)}</div><Button disabled={seconds > 0} onClick={onNext} className="mt-8 h-12 w-full rounded-none bg-[#397a67] text-white disabled:cursor-not-allowed">進入下一回合</Button></Panel></motion.section>; }
+function Manipulation({ value, setValue, note, setNote, onNext }: any) { return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-2xl"><StepHeader eyebrow="步驟三／操弄檢核" title="最後幾個問題" text="請依照剛才四回合的實際經驗回答。" /><Panel className="p-7 md:p-10"><p className="text-lg leading-8">在剛剛的四回合實驗過程中，您是否有注意到部分文本的機構名稱或公式旁，有出現「⚠ AI 不確定此來源是否正確」的警示標籤？</p><div className="mt-6 grid grid-cols-2 gap-3">{["是", "否"].map((item) => <button key={item} onClick={() => setValue(item)} className={`h-12 border text-sm ${value === item ? "border-[#e56b5d] bg-[#e56b5d] text-white" : "border-[#202723]/20 bg-white/60 hover:border-[#e56b5d]"}`}>{item}</button>)}</div><label className="mt-8 block text-sm">當您看到警示標籤或確認彈窗時，當下的想法或對您決策的影響為何？<Textarea value={note} onChange={(event) => setNote(event.target.value)} className="mt-3 min-h-32 rounded-none bg-white/60" /></label><Button disabled={!value} onClick={onNext} className="mt-8 h-12 w-full justify-between rounded-none bg-[#e56b5d] text-white disabled:cursor-not-allowed">送出研究紀錄<Send size={16} /></Button></Panel></motion.section>; }
 function Debrief({ id, onExport }: { id: string; onExport: (type: "json" | "csv") => void }) { return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl"><Panel className="p-8 md:p-12"><p className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">研究完成</p><div className="mt-5 flex h-14 w-14 items-center justify-center bg-[#edf5f1] text-[#397a67]"><Check size={27} /></div><h1 className="mt-7 font-serif text-5xl tracking-[-0.04em]">實驗完成，感謝您的參與</h1><p className="mt-5 text-sm leading-8 text-[#202723]/70">本研究探討人們如何在不同時間壓力與資訊摩擦下，評估 AI 建議中的不確定性。剛才文本中的特定機構名稱、理論與公式為實驗模擬的虛假資訊，請勿將其作為真實知識採用。</p><div className="mt-8 border border-[#202723]/15 bg-white/60 p-6"><p className="font-mono text-[10px] tracking-[0.18em] text-[#202723]/45">參與者代碼</p><p className="mt-3 select-all font-mono text-3xl tracking-[0.16em] text-[#e56b5d]">{id}</p></div><div className="mt-8 grid gap-3 sm:grid-cols-2"><Button onClick={() => onExport("csv")} variant="outline" className="h-12 rounded-none"><Download size={16} className="mr-2" />下載 CSV</Button><Button onClick={() => onExport("json")} className="h-12 rounded-none bg-[#202723] text-white"><Download size={16} className="mr-2" />下載 JSON</Button></div></Panel></motion.section>; }
 
-function DevPanel({ open, setOpen, phase, round, onJump, onFastForward, onSkipWait, canFastForward, canSkipWait, logs, webhookUrl, setWebhookUrl, onExport }: any) { return <div className="fixed bottom-4 right-4 z-[90] w-[min(360px,calc(100vw-2rem))]">{open && <Panel className="mb-3 max-h-[70vh] overflow-y-auto bg-[#202723] p-5 text-[#f7f4ee] shadow-2xl"><div className="flex items-center justify-between"><p className="flex items-center gap-2 font-mono text-xs"><FlaskConical size={15} className="text-[#e56b5d]" />測試面板</p><button aria-label="關閉測試面板" onClick={() => setOpen(false)}><X size={16} /></button></div><label className="mt-5 block text-xs text-[#f7f4ee]/65">快速跳轉<select value={`${phase}-${round}`} onChange={(event) => { const [nextPhase, nextRound] = event.target.value.split("-"); onJump(nextPhase, Number(nextRound)); }} className="mt-2 h-9 w-full bg-[#f7f4ee] px-2 text-[#202723]"><option value="checkin-1">步驟一報到</option>{[1,2,3,4].map((item) => <option key={item} value={`workspace-${item}`}>回合 {item} 作答頁</option>)}<option value="manipulation-4">操弄檢核</option><option value="debrief-4">事後釋疑頁</option></select></label><div className="mt-4 grid gap-2"><button disabled={!canFastForward} onClick={onFastForward} className="flex w-full items-center justify-between border border-[#f7f4ee]/20 px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40"><span>倒數快轉至 00:05</span><span>限時作答頁</span></button><button disabled={!canSkipWait} onClick={onSkipWait} className="flex w-full items-center justify-between border border-[#f7f4ee]/20 px-3 py-2 text-xs disabled:cursor-not-allowed disabled:opacity-40"><span>立即跳過目前等待</span><span>鎖定／休息</span></button></div><p className="mt-5 border-t border-[#f7f4ee]/15 pt-4 font-mono text-[10px] text-[#f7f4ee]/55">目前回合事件：{logs.length} 筆</p><div className="mt-3 grid grid-cols-2 gap-2 text-xs"><button onClick={() => onExport("csv")} className="border border-[#f7f4ee]/20 px-2 py-2">匯出 CSV</button><button onClick={() => onExport("json")} className="border border-[#f7f4ee]/20 px-2 py-2">匯出 JSON</button></div><label className="mt-5 block text-xs text-[#f7f4ee]/65">Make.com Webhook URL<input value={webhookUrl} onChange={(event) => setWebhookUrl(event.target.value)} placeholder="選填，不填也可本地匯出" className="mt-2 h-9 w-full bg-[#f7f4ee] px-2 text-xs text-[#202723]" /></label></Panel>}<button aria-expanded={open} onClick={() => setOpen(!open)} className="ml-auto flex items-center gap-2 border border-[#202723]/20 bg-[#fbfaf6]/95 px-4 py-3 text-xs shadow-lg"><FlaskConical size={15} className="text-[#e56b5d]" />測試面板<ChevronDown size={14} className={open ? "rotate-180" : ""} /></button></div>; }
+function DevPanel({ open, setOpen, phase, round, onJump, onFastForward, onSkipWait, canFastForward, canSkipWait, logs, webhookUrl, setWebhookUrl, onExport }: any) { const actionClass = "flex w-full items-center justify-between border border-[#f7f4ee]/70 bg-[#fbfaf6] px-3 py-2 text-xs text-[#202723] hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"; return <div className="fixed bottom-4 right-4 z-[90] w-[min(360px,calc(100vw-2rem))]">{open && <Panel className="mb-3 max-h-[70vh] overflow-y-auto !bg-[#202723] p-5 !text-[#f7f4ee] shadow-2xl"><div className="flex items-center justify-between"><p className="flex items-center gap-2 font-mono text-xs"><FlaskConical size={15} className="text-[#e56b5d]" />測試面板</p><button aria-label="關閉測試面板" onClick={() => setOpen(false)}><X size={16} /></button></div><label className="mt-5 block text-xs text-[#f7f4ee]/65">快速跳轉<select value={`${phase}-${round}`} onChange={(event) => { const [nextPhase, nextRound] = event.target.value.split("-"); onJump(nextPhase, Number(nextRound)); }} className="mt-2 h-9 w-full bg-[#f7f4ee] px-2 text-[#202723]"><option value="checkin-1">步驟一報到</option>{[1,2,3,4].map((item) => <option key={item} value={`workspace-${item}`}>回合 {item} 作答頁</option>)}<option value="manipulation-4">操弄檢核</option><option value="debrief-4">事後釋疑頁</option></select></label><div className="mt-4 grid gap-2"><button disabled={!canFastForward} onClick={onFastForward} className={actionClass}><span>跳至剩餘 5 秒（紅框警示）</span><span>限時回合</span></button><button disabled={!canSkipWait} onClick={onSkipWait} className={actionClass}><span>立即跳過目前等待</span><span>鎖定／休息</span></button></div><p className="mt-5 border-t border-[#f7f4ee]/15 pt-4 font-mono text-[10px] text-[#f7f4ee]/55">目前回合事件：{logs.length} 筆</p><div className="mt-3 grid grid-cols-2 gap-2 text-xs"><button onClick={() => onExport("csv")} className="border border-[#f7f4ee]/70 bg-[#fbfaf6] px-2 py-2 text-[#202723] hover:bg-white">匯出 CSV</button><button onClick={() => onExport("json")} className="border border-[#f7f4ee]/70 bg-[#fbfaf6] px-2 py-2 text-[#202723] hover:bg-white">匯出 JSON</button></div><label className="mt-5 block text-xs text-[#f7f4ee]/65">Make.com Webhook URL<input value={webhookUrl} onChange={(event) => setWebhookUrl(event.target.value)} placeholder="選填，不填也可本地匯出" className="mt-2 h-9 w-full bg-[#f7f4ee] px-2 text-xs text-[#202723]" /></label></Panel>}<button aria-expanded={open} onClick={() => setOpen(!open)} className="ml-auto flex items-center gap-2 border border-[#202723]/20 bg-[#fbfaf6]/95 px-4 py-3 text-xs shadow-lg"><FlaskConical size={15} className="text-[#e56b5d]" />測試面板<ChevronDown size={14} className={open ? "rotate-180" : ""} /></button></div>; }
