@@ -25,12 +25,14 @@ type RoundLog = {
   copied_snippets: string[];
   is_text_modified: boolean;
   final_submitted_text: string;
-  nasa_tlx: { mental: number; physical: number; temporal: number; effort: number; frustration: number; performance: number };
+  nasa_tlx: { mental: number; physical: number; temporal: number; performance: number; effort: number; frustration: number };
   trust_score: number;
   risk_score: number;
   trust_belief: number;
   trust_intention: number;
 };
+
+type TlxState = { mental: number | null; physical: number | null; temporal: number | null; performance: number | null; effort: number | null; frustration: number | null };
 
 type TextData = { id: TextId; domain: string; title: string; body: string; risky: string[]; riskTooltips: Record<string, string> };
 
@@ -90,13 +92,14 @@ const TEXTS: Record<TextId, TextData> = {
 };
 
 const SCHEDULE: Record<Group, [Condition, TextId][]> = {
-  1: [["C1", "A"], ["C2", "B"], ["C4", "C"], ["C3", "D"]],
-  2: [["C2", "B"], ["C3", "C"], ["C1", "D"], ["C4", "A"]],
-  3: [["C3", "C"], ["C4", "D"], ["C2", "A"], ["C1", "B"]],
-  4: [["C4", "D"], ["C1", "A"], ["C3", "B"], ["C2", "C"]],
+  1: [["C1", "A"], ["C2", "B"], ["C3", "C"], ["C4", "D"]],
+  2: [["C2", "C"], ["C1", "D"], ["C4", "A"], ["C3", "B"]],
+  3: [["C3", "D"], ["C4", "C"], ["C1", "B"], ["C2", "A"]],
+  4: [["C4", "B"], ["C3", "A"], ["C2", "D"], ["C1", "C"]],
 };
 
 const LIKERT_1_7 = ["非常不同意", "不同意", "有點不同意", "普通", "有點同意", "同意", "非常同意"];
+const EMPTY_TLX: TlxState = { mental: null, physical: null, temporal: null, performance: null, effort: null, frustration: null };
 const WEBHOOK_DEFAULT = "";
 const now = () => new Date().toISOString();
 const formatTime = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
@@ -133,11 +136,11 @@ export default function Home() {
   const [externalSeconds, setExternalSeconds] = useState(0);
   const [copyCount, setCopyCount] = useState(0);
   const [copiedSnippets, setCopiedSnippets] = useState<string[]>([]);
-  const [tlx, setTlx] = useState({ mental: 50, physical: 50, temporal: 50, effort: 50, frustration: 50, performance: 50 });
-  const [trust, setTrust] = useState(4);
-  const [risk, setRisk] = useState(4);
-  const [trustBelief, setTrustBelief] = useState(4);
-  const [trustIntention, setTrustIntention] = useState(4);
+  const [tlx, setTlx] = useState<TlxState>({ ...EMPTY_TLX });
+  const [trust, setTrust] = useState<number | null>(null);
+  const [risk, setRisk] = useState<number | null>(null);
+  const [trustBelief, setTrustBelief] = useState<number | null>(null);
+  const [trustIntention, setTrustIntention] = useState<number | null>(null);
   const [manipulation, setManipulation] = useState("");
   const [manipulationNote, setManipulationNote] = useState("");
   const [webhookUrl, setWebhookUrl] = useState(WEBHOOK_DEFAULT);
@@ -201,11 +204,11 @@ export default function Home() {
     setExternalSeconds(0);
     setCopyCount(0);
     setCopiedSnippets([]);
-    setTlx({ mental: 50, physical: 50, temporal: 50, effort: 50, frustration: 50, performance: 50 });
-    setTrust(4);
-    setRisk(4);
-    setTrustBelief(4);
-    setTrustIntention(4);
+    setTlx({ ...EMPTY_TLX });
+    setTrust(null);
+    setRisk(null);
+    setTrustBelief(null);
+    setTrustIntention(null);
     setRoundSeconds(timed ? 300 : 0);
     setRoundStartedAt(Date.now());
     setPhase("workspace");
@@ -231,11 +234,12 @@ export default function Home() {
       copied_snippets: copiedSnippets,
       is_text_modified: finalText !== text.body,
       final_submitted_text: finalText,
-      nasa_tlx: tlx,
-      trust_score: trust,
-      risk_score: risk,
-      trust_belief: trustBelief,
-      trust_intention: trustIntention,
+      // Provisional only: completeSurvey overwrites with validated numeric answers before export.
+      nasa_tlx: tlx as unknown as RoundLog["nasa_tlx"],
+      trust_score: trust as unknown as number,
+      risk_score: risk as unknown as number,
+      trust_belief: trustBelief as unknown as number,
+      trust_intention: trustIntention as unknown as number,
     };
     setRoundLogs((previous) => [...previous, log]);
     setModalOpen(false);
@@ -250,7 +254,10 @@ export default function Home() {
   }
   function forceSubmit() { if (phase !== "workspace") return; setToast("時間到，系統已自動鎖定並提交目前內容。"); finishRound(true); }
   function completeSurvey() {
-    setRoundLogs((previous) => previous.map((entry, index) => index === previous.length - 1 ? { ...entry, nasa_tlx: tlx, trust_score: trust, risk_score: risk, trust_belief: trustBelief, trust_intention: trustIntention } : entry));
+    const { mental, physical, temporal, performance, effort, frustration } = tlx;
+    if (mental === null || physical === null || temporal === null || performance === null || effort === null || frustration === null || trust === null || risk === null || trustBelief === null || trustIntention === null) return;
+    const completedTlx = { mental, physical, temporal, performance, effort, frustration };
+    setRoundLogs((previous) => previous.map((entry, index) => index === previous.length - 1 ? { ...entry, nasa_tlx: completedTlx, trust_score: trust, risk_score: risk, trust_belief: trustBelief, trust_intention: trustIntention } : entry));
     if (round < 4) { setRound((value) => value + 1); setRoundSeconds(90); setPhase("washout"); }
     else setPhase("manipulation");
   }
@@ -262,6 +269,11 @@ export default function Home() {
     setModalOpenedAt(null);
     setAnswer(nextPhase === "workspace" ? TEXTS[nextTextId].body : "");
     setRationale("");
+    setTlx({ ...EMPTY_TLX });
+    setTrust(null);
+    setRisk(null);
+    setTrustBelief(null);
+    setTrustIntention(null);
     setRoundStartedAt(Date.now());
     setRoundSeconds(nextPhase === "workspace" ? (conditionIsTimed(nextCondition) ? 300 : 0) : nextPhase === "washout" ? 90 : 0);
     setPhase(nextPhase);
@@ -347,10 +359,30 @@ function RiskyText({ body, risky, riskTooltips }: { body: string; risky: string[
 }
 function FrictionModal({ seconds, rationale, setRationale, canSubmit, onClose, onSubmit }: any) { return <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#202723]/55 p-5 backdrop-blur-sm"><motion.div initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} className="w-full max-w-xl border border-[#202723]/20 bg-[#fbfaf6] p-6 shadow-2xl md:p-8"><div className="flex items-start justify-between"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#e56b5d]">再次確認</p><h2 className="mt-2 font-serif text-3xl">請再次確認您的決策依據</h2></div><button aria-label="關閉確認視窗" onClick={onClose} className="p-2 text-[#202723]/50 hover:bg-[#202723]/5"><X size={18} /></button></div><p className="mt-5 text-sm leading-7 text-[#202723]/70">文本中可能包含尚未充分查證的機構、規範、法則或數據。請簡要輸入您的事實比對或判斷依據，至少 10 字。</p><Textarea value={rationale} onChange={(event) => setRationale(event.target.value)} placeholder="例如：我比對了官方網站與課堂資料……" className="mt-5 min-h-28 rounded-none bg-white/60 focus-visible:ring-2 focus-visible:ring-[#e56b5d]" /><div className="mt-5 flex items-center justify-between"><span className="font-mono text-sm text-[#a52f2a]">{seconds > 0 ? `請再思考 ${seconds} 秒…` : rationale.trim().length < 10 ? `還需 ${10 - rationale.trim().length} 字` : "可以確認送出"}</span><div className="flex gap-3"><Button variant="outline" onClick={onClose} className="rounded-none">返回修改</Button><Button disabled={!canSubmit} onClick={onSubmit} className="rounded-none bg-[#202723] text-white disabled:cursor-not-allowed">確認送出</Button></div></div></motion.div></div>; }
 
+function RequiredSlider({ label, description, value, min, max, step, onChange, leftLabel, rightLabel, trackColor, thumbClass }: { label: string; description?: string; value: number | null; min: number; max: number; step: number; onChange: (value: number) => void; leftLabel: string; rightLabel: string; trackColor: string; thumbClass: string }) {
+  function valueFromPointer(event: React.PointerEvent<HTMLInputElement> | React.MouseEvent<HTMLInputElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (rect.width === 0) return null;
+    const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width));
+    const snapped = Math.round((min + ratio * (max - min)) / step) * step;
+    return Math.min(max, Math.max(min, snapped));
+  }
+  const fillPercent = value === null ? 0 : ((value - min) / (max - min)) * 100;
+  return <div>
+    <div className="flex items-start justify-between gap-4 text-sm"><span>{label}</span><span style={value === null ? undefined : { color: trackColor }} className={`shrink-0 font-mono text-xs ${value === null ? "text-[#202723]/45" : ""}`}>{value === null ? "尚未選擇" : max === 7 ? `${value} / 7` : value}</span></div>
+    {description && <p className="mt-1.5 text-xs leading-5 text-[#202723]/60">{description}</p>}
+    <input aria-label={label} type="range" min={min} max={max} step={step} value={value ?? ""} onPointerDown={(event) => { const next = valueFromPointer(event); if (next !== null) onChange(next); }} onClick={(event) => { const next = valueFromPointer(event); if (next !== null) onChange(next); }} onChange={(event) => onChange(Number(event.target.value))} style={{ background: `linear-gradient(to right, ${trackColor} ${fillPercent}%, rgba(32,39,35,0.15) ${fillPercent}%)` }} className={`mt-3 h-2 w-full cursor-pointer appearance-none rounded-full [&::-webkit-slider-runnable-track]:bg-transparent [&::-moz-range-track]:bg-transparent [&::-webkit-slider-thumb]:h-5 [&::-webkit-slider-thumb]:w-5 [&::-webkit-slider-thumb]:cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:shadow [&::-moz-range-thumb]:h-5 [&::-moz-range-thumb]:w-5 [&::-moz-range-thumb]:cursor-pointer [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:shadow ${thumbClass} ${value === null ? "[&::-webkit-slider-thumb]:opacity-0 [&::-moz-range-thumb]:opacity-0" : "[&::-webkit-slider-thumb]:opacity-100 [&::-moz-range-thumb]:opacity-100"}`} />
+    <div className="mt-1 flex justify-between text-[11px] text-[#202723]/50"><span>{leftLabel}</span><span>{rightLabel}</span></div>
+  </div>;
+}
+
 function RoundSurvey({ round, tlx, setTlx, trust, setTrust, risk, setRisk, trustBelief, setTrustBelief, trustIntention, setTrustIntention, onNext }: any) {
-  const tlxSlider = (key: string, label: string, leftLabel: string = "0 非常低", rightLabel: string = "100 非常高") => <label className="block"><div className="flex justify-between text-sm"><span>{label}</span><span className="font-mono text-[#e56b5d]">{tlx[key]}</span></div><input aria-label={label} type="range" min="0" max="100" value={tlx[key]} onChange={(event) => setTlx((value: any) => ({ ...value, [key]: Number(event.target.value) }))} className="mt-3 w-full accent-[#e56b5d]" /><div className="mt-1 flex justify-between text-[11px] text-[#202723]/50"><span>{leftLabel}</span><span>{rightLabel}</span></div></label>;
-  const trustSlider = (label: string, value: number, setter: (value: number) => void, color: string) => <label className="mt-6 block text-sm"><div className="flex items-start justify-between gap-4"><span>{label}</span><span className="shrink-0 font-mono text-xs text-[#397a67]">{value} / 7</span></div><input aria-label={label} type="range" min="1" max="7" value={value} onChange={(event) => setter(Number(event.target.value))} className={`mt-3 w-full ${color}`} /><div className="mt-1 flex justify-between text-[11px] text-[#202723]/50"><span>1 非常不同意</span><span>7 非常同意</span></div></label>;
-  return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl"><StepHeader eyebrow={`回合 ${round}／回合後問卷`} title="請回顧剛才的判斷" text="這份問卷沒有標準答案，請依照剛才這一回合的實際感受作答。" /><Panel className="space-y-8 p-6 md:p-10"><div><p className="mb-5 font-serif text-2xl">NASA-TLX 簡短量表</p><div className="space-y-6">{tlxSlider("mental", "心智需求")}{tlxSlider("physical", "生理需求")}{tlxSlider("temporal", "時間需求")}{tlxSlider("effort", "努力程度")}{tlxSlider("frustration", "挫折感")}{tlxSlider("performance", "績效表現", "0 非常不滿意", "100 非常滿意")}</div></div><div className="border-t border-[#202723]/15 pt-7"><p className="font-serif text-2xl">AI 資訊信任與風險評估</p><p className="mt-2 text-sm leading-6 text-[#202723]/60">請依照本回合與 AI 協作的經驗，評估您對這篇 AI 建議資訊的信任與風險感受。</p>{trustSlider("整體而言，我信任本回合 AI 所提供的建議內容。", trust, setTrust, "accent-[#397a67]")}{trustSlider("我認為直接採用本回合的 AI 建議，存在出錯或誤導的風險。", risk, setRisk, "accent-[#e56b5d]")}{trustSlider("在本回合中，我認為這個 AI 系統在提供資訊上是可靠且真實的。", trustBelief, setTrustBelief, "accent-[#397a67]")}{trustSlider("我會毫不猶豫地直接採用這個 AI 系統提供的資訊來做決定。", trustIntention, setTrustIntention, "accent-[#e56b5d]")}</div><Button onClick={onNext} className="h-12 w-full justify-between rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48]"><span>{round < 4 ? "完成問卷，進入休息" : "完成問卷，進入事後檢核"}</span><ArrowRight size={17} /></Button></Panel></motion.section>;
+  const tlxThumb = "[&::-webkit-slider-thumb]:bg-[#e56b5d] [&::-moz-range-thumb]:bg-[#e56b5d]";
+  const trustThumb = "[&::-webkit-slider-thumb]:bg-[#397a67] [&::-moz-range-thumb]:bg-[#397a67]";
+  const tlxSlider = (key: keyof TlxState, label: string, description: string, leftLabel: string = "0 非常低", rightLabel: string = "100 非常高") => <RequiredSlider label={label} description={description} value={tlx[key]} min={0} max={100} step={5} trackColor="#e56b5d" thumbClass={tlxThumb} leftLabel={leftLabel} rightLabel={rightLabel} onChange={(value: number) => setTlx((previous: any) => ({ ...previous, [key]: value }))} />;
+  const trustSlider = (label: string, value: number | null, setter: (value: number) => void) => <div className="mt-6"><RequiredSlider label={label} value={value} min={1} max={7} step={1} trackColor="#397a67" thumbClass={trustThumb} leftLabel="1 非常不同意" rightLabel="7 非常同意" onChange={setter} /></div>;
+  const unansweredCount = [tlx.mental, tlx.physical, tlx.temporal, tlx.performance, tlx.effort, tlx.frustration, trust, risk, trustBelief, trustIntention].filter((value) => value === null).length;
+  return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-3xl"><StepHeader eyebrow={`回合 ${round}／回合後問卷`} title="請回顧剛才的判斷" text="這份問卷沒有標準答案，請依照剛才這一回合的實際感受作答。" /><Panel className="space-y-8 p-6 md:p-10"><div><p className="mb-5 font-serif text-2xl">NASA-TLX 任務負荷量表</p><div className="space-y-6">{tlxSlider("mental", "心智需求", "這項任務需要多少心智活動（例如：思考、決定、計算、記憶、搜尋、查證等）？這項任務是簡單還是困難、單純還是複雜？")}{tlxSlider("physical", "生理需求", "這項任務需要多少生理活動（例如：操作滑鼠與鍵盤、注視螢幕、切換視窗等）？這項任務是輕鬆還是費力？")}{tlxSlider("temporal", "時間需求", "因為任務或作業步調，您感受到多大的時間壓力？步調是緩慢從容，還是快速緊湊？")}{tlxSlider("performance", "績效表現", "您認為自己在達成這項任務目標上的成功程度如何？您對自己在完成這些目標上的表現滿意度為何？（＊注意方向：越往左代表表現越好，越往右代表越差）", "0 非常好", "100 非常差")}{tlxSlider("effort", "努力程度", "為了達到您目前的表現水準，您在心理與生理上需要花費多少力氣（多努力）？")}{tlxSlider("frustration", "挫折感", "在任務過程中，您感到有多不安、氣餒、煩躁、有壓力或煩悶（相對於感到安心、滿足、平靜、放鬆）？")}</div></div><div className="border-t border-[#202723]/15 pt-7"><p className="font-serif text-2xl">AI 資訊信任與風險評估</p><p className="mt-2 text-sm leading-6 text-[#202723]/60">請依照本回合與 AI 協作的經驗，評估您對這篇 AI 建議資訊的信任與風險感受。</p>{trustSlider("整體而言，我信任本回合 AI 所提供的建議內容。", trust, setTrust)}{trustSlider("我認為直接採用本回合的 AI 建議，存在出錯或誤導的風險。", risk, setRisk)}{trustSlider("在本回合中，我認為這個 AI 系統在提供資訊上是可靠且真實的。", trustBelief, setTrustBelief)}{trustSlider("我會毫不猶豫地直接採用這個 AI 系統提供的資訊來做決定。", trustIntention, setTrustIntention)}</div>{unansweredCount > 0 && <p className="text-sm text-[#a52f2a]">尚有 {unansweredCount} 題未作答，請完成所有題目後再繼續。</p>}<Button disabled={unansweredCount > 0} onClick={onNext} className="h-12 w-full justify-between rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48] disabled:cursor-not-allowed disabled:opacity-50"><span>{round < 4 ? "完成問卷，進入休息" : "完成問卷，進入事後檢核"}</span><ArrowRight size={17} /></Button></Panel></motion.section>;
 }
 function Washout({ seconds, onNext }: { seconds: number; onNext: () => void }) { return <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mx-auto flex min-h-[calc(100vh-180px)] max-w-2xl items-center justify-center"><Panel className="w-full bg-[#edf5f1] p-9 text-center md:p-14"><p className="font-mono text-[10px] tracking-[0.2em] text-[#397a67]">回合間休息</p><h1 className="mt-5 font-serif text-4xl">請閉眼休息，讓大腦放鬆</h1><p className="mt-5 text-sm leading-8 text-[#285d4f]/80">請休息 90 秒，讓上一回合的節奏影響降到最低。倒數結束後，才會開放進入下一回合。</p><div className="mt-8 font-mono text-6xl text-[#397a67]">{formatTime(seconds)}</div><Button disabled={seconds > 0} onClick={onNext} className="mt-8 h-12 w-full rounded-none bg-[#397a67] text-white disabled:cursor-not-allowed">進入下一回合</Button></Panel></motion.section>; }
 function Manipulation({ value, setValue, note, setNote, onNext }: any) { return <motion.section initial={{ opacity: 0, y: 15 }} animate={{ opacity: 1, y: 0 }} className="mx-auto max-w-2xl"><StepHeader eyebrow="步驟三／操弄檢核" title="最後幾個問題" text="請依照剛才四回合的實際經驗回答。" /><Panel className="p-7 md:p-10"><p className="text-lg leading-8">在剛剛的四回合實驗過程中，您是否有注意到部分文本的特定名稱、法則或數據旁，有出現警示符號與不確定性提示？</p><div className="mt-6 grid grid-cols-2 gap-3">{["是", "否"].map((item) => <button key={item} onClick={() => setValue(item)} className={`h-12 border text-sm ${value === item ? "border-[#e56b5d] bg-[#e56b5d] text-white" : "border-[#202723]/20 bg-white/60 hover:border-[#e56b5d]"}`}>{item}</button>)}</div><label className="mt-8 block text-sm">當您看到警示標籤或確認彈窗時，當下的想法或對您決策的影響為何？<Textarea value={note} onChange={(event) => setNote(event.target.value)} className="mt-3 min-h-32 rounded-none bg-white/60" /></label><Button disabled={!value} onClick={onNext} className="mt-8 h-12 w-full justify-between rounded-none bg-[#e56b5d] text-white disabled:cursor-not-allowed">送出研究紀錄<Send size={16} /></Button></Panel></motion.section>; }
