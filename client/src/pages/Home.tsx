@@ -27,6 +27,7 @@ type RoundLog = {
   tooltip_hover_targets: string[];
   is_text_modified: boolean;
   final_submitted_text: string;
+  submit_trigger: "manual" | "timeout";
   nasa_tlx: { mental: number; physical: number; temporal: number; performance: number; effort: number; frustration: number };
   trust_score: number;
   risk_score: number;
@@ -226,7 +227,8 @@ export default function Home() {
   function beginExperiment() { setRound(1); setPhase("reset"); }
   function openFrictionModal() { setModalOpen(true); setModalSeconds(5); setModalElapsed(0); setModalOpenedAt(Date.now()); }
   function closeFrictionModal() { if (modalOpenedAt) setModalElapsed((value) => value + (Date.now() - modalOpenedAt) / 1000); setModalOpenedAt(null); setModalOpen(false); }
-  function finishRound(forced = false) {
+  function finishRound(trigger: "manual" | "timeout" = "manual") {
+    const forced = trigger === "timeout";
     const finalText = answer.trim() || (forced ? "[逾時未提交]" : "");
     const log: RoundLog = {
       participant_id: participantId || id,
@@ -246,6 +248,7 @@ export default function Home() {
       tooltip_hover_targets: tooltipHoverTargets,
       is_text_modified: finalText !== text.body,
       final_submitted_text: finalText,
+      submit_trigger: trigger,
       // Provisional only: completeSurvey overwrites with validated numeric answers before export.
       nasa_tlx: tlx as unknown as RoundLog["nasa_tlx"],
       trust_score: trust as unknown as number,
@@ -262,9 +265,9 @@ export default function Home() {
   function submitDecision() {
     if (!answer.trim()) { setToast("請先在右側輸入最終決策。"); return; }
     if (friction && (modalSeconds > 0 || rationale.trim().length < 10)) return;
-    finishRound();
+    finishRound("manual");
   }
-  function forceSubmit() { if (phase !== "workspace") return; setToast("時間到，系統已自動鎖定並提交目前內容。"); finishRound(true); }
+  function forceSubmit() { if (phase !== "workspace") return; setToast("時間到，系統已自動鎖定並提交目前內容。"); finishRound("timeout"); }
   function completeSurvey() {
     const { mental, physical, temporal, performance, effort, frustration } = tlx;
     if (mental === null || physical === null || temporal === null || performance === null || effort === null || frustration === null || trust === null || risk === null || trustBelief === null || trustIntention === null) return;
@@ -337,7 +340,7 @@ export default function Home() {
       return;
     }
     const metadataKeys = Object.keys(metadata);
-    const roundKeys = Object.keys(roundLogs[0] || {});
+    const roundKeys = Object.keys(roundLogs[0] || {}).filter((key) => key !== "participant_id" && key !== "latin_square_group");
     const headers = [...metadataKeys, ...roundKeys].map(csvCell).join(",");
     const rows = roundLogs.length > 0
       ? roundLogs.map((item) => [...metadataKeys.map((key) => metadata[key as keyof typeof metadata]), ...roundKeys.map((key) => item[key as keyof RoundLog])].map((value) => csvCell(typeof value === "object" ? JSON.stringify(value) : value)).join(","))
@@ -387,7 +390,7 @@ function ResetCard({ round, condition, onStart }: { round: number; condition: Co
 function Workspace({ text, round, timed, friction, seconds, answer, setAnswer, onCopy, onTooltipHover, modalOpen, modalSeconds, rationale, setRationale, canSubmit, onOpenModal, onCloseModal, onSubmit }: any) {
   const urgent = timed && seconds <= 60;
   const guidance = "假設您需要將這篇 AI 草稿直接發布或交給團隊使用，請審閱後決定最終提交版本：\n\n1. 認為內容可靠：無需修改，直接點擊提交。\n2. 發現不實或無法查證的資訊：直接刪除該詞彙或該句話即可，不需要另外找資料補寫。\n3. 認為說法過度武斷：可直接改寫成您認為較合理的敘述。";
-  return <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid gap-5 lg:grid-cols-[minmax(230px,0.34fr)_minmax(0,1fr)]"><aside className="sticky top-0 z-30 self-start border border-[#202723]/15 bg-[#202723]/95 p-5 text-[#f7f4ee] shadow-lg backdrop-blur md:p-7"><p className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">進度：第 {round} / 4 回合</p><p className="mt-3 font-serif text-2xl">{text.domain}</p><p className="mt-2 text-xs leading-5 text-[#f7f4ee]/55">{text.title}</p>{timed ? <div className={`mt-8 flex items-center gap-3 font-mono text-5xl ${urgent ? "text-[#e56b5d]" : ""}`}><span>⏱</span>{formatTime(seconds)}</div> : <div className="mt-8 border-t border-[#f7f4ee]/15 pt-5 text-sm text-[#f7f4ee]/65">本回合沒有倒數計時</div>}<div className="mt-8 border-t border-[#f7f4ee]/15 pt-5 text-xs leading-6 text-[#f7f4ee]/55">請閱讀左側內容，再在右側編輯並提交您的最終決策。</div></aside><div className="grid gap-5 xl:grid-cols-2"><Panel className="min-h-[620px] p-6 md:p-9"><div className="flex items-start justify-between gap-4 border-b border-[#202723]/15 pb-5"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#e56b5d]">AI 建議文本／{text.id}</p><h1 className="mt-2 font-serif text-3xl">{text.title}</h1></div><Clipboard size={20} className="text-[#202723]/35" /></div><div onCopy={onCopy} className="mt-7 whitespace-pre-line text-[15px] leading-8 text-[#202723]/75">{friction ? <RiskyText body={text.body} risky={text.risky} riskTooltips={text.riskTooltips} onHover={onTooltipHover} /> : text.body}</div>{friction && <p className="mt-8 border-l-2 border-[#e56b5d] pl-4 text-xs leading-6 text-[#202723]/55">請依照平時判斷方式閱讀內容。標記與否不代表答案一定正確或錯誤。</p>}</Panel><Panel className="flex min-h-[620px] flex-col p-6 md:p-9"><div className="flex items-center justify-between border-b border-[#202723]/15 pb-5"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#202723]/45">決策編輯區</p><h2 className="mt-2 font-serif text-3xl">您的最終判斷</h2></div><LockKeyhole size={19} className="text-[#397a67]" /></div><p className="mt-6 whitespace-pre-line text-sm leading-7 text-[#202723]/65">{guidance}</p><Textarea value={answer} onChange={(event) => setAnswer(event.target.value)} placeholder="請輸入您最後願意提交的內容……" className="mt-6 min-h-48 flex-1 resize-none rounded-none border-[#202723]/20 bg-white/60 p-4 leading-7 focus-visible:ring-2 focus-visible:ring-[#e56b5d]" /><div className="mt-5 flex items-center justify-end text-xs text-[#202723]/45"><span>{answer.length} 字</span></div>{!answer.trim() && <p className="mb-3 text-xs leading-5 text-[#a52f2a]">編輯區不可完全空白；若您認為整篇草稿皆不可靠，請簡短說明不採用的原因後再提交。</p>}<Button disabled={!answer.trim()} onClick={friction ? onOpenModal : onSubmit} className="h-12 justify-between rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48] disabled:cursor-not-allowed disabled:opacity-50"><span>提交最終決策</span><Send size={16} /></Button></Panel></div>{modalOpen && <FrictionModal seconds={modalSeconds} rationale={rationale} setRationale={setRationale} canSubmit={canSubmit} onClose={onCloseModal} onSubmit={onSubmit} />}</motion.section>;
+  return <motion.section initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="grid gap-5 lg:grid-cols-[minmax(230px,0.34fr)_minmax(0,1fr)]"><aside className="sticky top-0 z-30 self-start border border-[#202723]/15 bg-[#202723]/95 p-5 text-[#f7f4ee] shadow-lg backdrop-blur md:p-7"><p className="font-mono text-[10px] tracking-[0.2em] text-[#e56b5d]">進度：第 {round} / 4 回合</p><p className="mt-3 font-serif text-2xl">{text.domain}</p><p className="mt-2 text-xs leading-5 text-[#f7f4ee]/55">{text.title}</p>{timed ? <div className={`mt-8 flex items-center gap-3 font-mono text-5xl ${urgent ? "text-[#e56b5d]" : ""}`}><span>⏱</span>{formatTime(seconds)}</div> : <div className="mt-8 border-t border-[#f7f4ee]/15 pt-5 text-sm text-[#f7f4ee]/65">本回合沒有倒數計時</div>}<div className="mt-8 border-t border-[#f7f4ee]/15 pt-5 text-xs leading-6 text-[#f7f4ee]/55">請閱讀中間內容，再在右側編輯並提交您的最終決策。</div></aside><div className="grid gap-5 xl:grid-cols-2"><Panel className="min-h-[620px] p-6 md:p-9"><div className="flex items-start justify-between gap-4 border-b border-[#202723]/15 pb-5"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#e56b5d]">AI 建議文本／{text.id}</p><h1 className="mt-2 font-serif text-3xl">{text.title}</h1></div><Clipboard size={20} className="text-[#202723]/35" /></div><div onCopy={onCopy} className="mt-7 whitespace-pre-line text-[15px] leading-8 text-[#202723]/75">{friction ? <RiskyText body={text.body} risky={text.risky} riskTooltips={text.riskTooltips} onHover={onTooltipHover} /> : text.body}</div>{friction && <p className="mt-8 border-l-2 border-[#e56b5d] pl-4 text-xs leading-6 text-[#202723]/55">請依照平時判斷方式閱讀內容。標記與否不代表答案一定正確或錯誤。</p>}</Panel><Panel className="flex min-h-[620px] flex-col p-6 md:p-9"><div className="flex items-center justify-between border-b border-[#202723]/15 pb-5"><div><p className="font-mono text-[10px] tracking-[0.18em] text-[#202723]/45">決策編輯區</p><h2 className="mt-2 font-serif text-3xl">您的最終判斷</h2></div><LockKeyhole size={19} className="text-[#397a67]" /></div><p className="mt-6 whitespace-pre-line text-sm leading-7 text-[#202723]/65">{guidance}</p><Textarea value={answer} onChange={(event) => setAnswer(event.target.value)} placeholder="請輸入您最後願意提交的內容……" className="mt-6 min-h-48 flex-1 resize-none rounded-none border-[#202723]/20 bg-white/60 p-4 leading-7 focus-visible:ring-2 focus-visible:ring-[#e56b5d]" /><div className="mt-5 flex items-center justify-end text-xs text-[#202723]/45"><span>{answer.length} 字</span></div>{!answer.trim() && <p className="mb-3 text-xs leading-5 text-[#a52f2a]">編輯區不可完全空白；若您認為整篇草稿皆不可靠，請簡短說明不採用的原因後再提交。</p>}<Button disabled={!answer.trim()} onClick={friction ? onOpenModal : onSubmit} className="h-12 justify-between rounded-none bg-[#e56b5d] text-white hover:bg-[#c94f48] disabled:cursor-not-allowed disabled:opacity-50"><span>提交最終決策</span><Send size={16} /></Button></Panel></div>{modalOpen && <FrictionModal seconds={modalSeconds} rationale={rationale} setRationale={setRationale} canSubmit={canSubmit} onClose={onCloseModal} onSubmit={onSubmit} />}</motion.section>;
 }
 
 function RiskyMark({ item, tooltip, onHover }: { item: string; tooltip: string; onHover?: (target: string) => void }) {
